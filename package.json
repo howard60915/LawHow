@@ -1,0 +1,63 @@
+{
+  "name": "lawhow",
+  "version": "0.1.0",
+  "description": "民法／刑法 上課筆記",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/copy-vendor.js",
+    "parse": "node scripts/parse-law.js",
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "npm test && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64",
+    "dist:x64": "npm test && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --x64"
+  },
+  "dependencies": {
+    "quill": "2.0.3"
+  },
+  "devDependencies": {
+    "electron": "44.3.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "com.howard.lawhow",
+    "productName": "LawHow",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "data/*.json",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "notarize": false,
+      "icon": "build/icon.icns"
+    },
+    "dmg": {
+      "sign": false
+    },
+    "afterPack": "scripts/after-pack.js"
+  }
+}

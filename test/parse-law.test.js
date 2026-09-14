@@ -1,0 +1,83 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { parseText, rocDateToIso, cnToInt } = require('../scripts/parse-law');
+
+const FIXTURE = [
+  '    法規名稱：測試法',
+  '    修正日期：民國 115 年 08 月 17 日',
+  '    生效狀態：※本法規部分或全部條文尚未生效',
+  '    1.八十八年四月二十一日增訂之第 166-1    條條文施行日期，由行政院會',
+  '     同司法院另定之。',
+  '',
+  '    第 一 編 總則',
+  '      第 一 章 法例',
+  '    第 1 條',
+  '    民事，法律所未規定者，依習慣；無習慣者，依法理。',
+  '',
+  '    第 2 條',
+  '1   行為後法律有變更者，適用行為時之法律。但行為後之法律有利於行為人者，適用最有利於行為',
+  '    人之法律。',
+  '2   稱公務員者，謂下列人員：',
+  '    一、依法令服務於國家、地方自治團體所屬機關而具有法定職務權限，以及其他依法令從事於公',
+  '       共事務，而具有法定職務權限者。',
+  '    二、受國家委託者。',
+  '3   第三項。',
+  '    第 2-1 條',
+  '    （刪除）',
+  '        第 八 節之一 旅遊',
+  '\f第 3 條',
+  '單項零縮排頁。',
+  '第 二 編 債',
+  '             第 一 目   共同財產制',
+  '第 4 條',
+  '本法於凡在中華民國領域外犯下列各罪者，適用之：',
+  '一、內亂罪。',
+  '二、外患罪。',
+].join('\n');
+
+test('parseText builds tree, articles, paragraphs and items', () => {
+  const doc = parseText(FIXTURE, { id: 't', name: '測試法', short: '測' });
+  assert.equal(doc.revisionDate, '2026-08-17');
+  assert.equal(doc.status, '※本法規部分或全部條文尚未生效');
+  assert.equal(doc.articles.length, 5);
+  assert.deepEqual(doc.articles.map((a) => a.id), ['t:1', 't:2', 't:2-1', 't:3', 't:4']);
+
+  const a2 = doc.articles[1];
+  assert.equal(a2.paragraphs.length, 3);
+  assert.equal(a2.paragraphs[0].text, '行為後法律有變更者，適用行為時之法律。但行為後之法律有利於行為人者，適用最有利於行為人之法律。');
+  assert.equal(a2.paragraphs[1].items.length, 2);
+  assert.equal(a2.paragraphs[1].items[0].text, '依法令服務於國家、地方自治團體所屬機關而具有法定職務權限，以及其他依法令從事於公共事務，而具有法定職務權限者。');
+  assert.deepEqual(a2.path, ['第一編 總則', '第一章 法例']);
+
+  const a21 = doc.articles[2];
+  assert.equal(a21.deleted, true);
+  assert.equal(a21.sub, 1);
+  assert.equal(a21.key, '2-1');
+
+  const a3 = doc.articles[3];
+  assert.equal(a3.paragraphs[0].text, '單項零縮排頁。');
+  assert.deepEqual(a3.path, ['第一編 總則', '第一章 法例', '第八節之一 旅遊']);
+
+  const a4 = doc.articles[4];
+  assert.equal(a4.paragraphs[0].items.length, 2);
+  assert.deepEqual(a4.path, ['第二編 債', '第一目 共同財產制']);
+
+  // tree: two 編 at root; second 編 contains a 目 section directly
+  assert.equal(doc.tree.length, 2);
+  assert.equal(doc.tree[1].children[0].type, '目');
+  assert.equal(doc.tree[1].children[0].children[0].id, 't:4');
+  assert.equal(doc.sectionCount, 5);
+});
+
+test('項 out of sequence throws', () => {
+  const bad = '第 一 編 總則\n第 1 條\n1   甲\n3   乙\n';
+  assert.throws(() => parseText(bad, { id: 't' }), /項 out of sequence/);
+});
+
+test('helpers', () => {
+  assert.equal(rocDateToIso('民國 115 年 07 月 22 日'), '2026-07-22');
+  assert.equal(cnToInt('十'), 10);
+  assert.equal(cnToInt('十一'), 11);
+  assert.equal(cnToInt('二十四'), 24);
+});

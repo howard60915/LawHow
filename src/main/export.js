@@ -1,0 +1,70 @@
+// Build HTML / Markdown exports for a class note (linked articles first, then the note body).
+'use strict';
+const { deltaToMarkdown } = require('../shared/delta-to-markdown');
+const U = require('../shared/law-utils');
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+const CSS = `
+body{font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1d1f20;line-height:1.8}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:32px 0 8px;border-bottom:1px solid #d4d4d7;padding-bottom:4px}
+h3{font-size:17px;margin:20px 0 4px}.meta,.path{font-size:12px;color:#7a7a7d}.no{color:#5980a6;font-family:"Barlow Condensed",system-ui;margin-right:8px}
+.items{margin:4px 0 8px 28px;padding:0;list-style:none}.items li{margin:2px 0}
+.note{margin-top:24px}.lawref{background:#eef6ff;color:#416180;padding:0 6px;font-size:.9em}
+blockquote{border-left:3px solid #d4d4d7;margin:8px 0;padding:2px 12px;color:#5d5d60}
+pre{background:#f5f5f8;padding:10px;overflow:auto}u{text-decoration:underline}s{text-decoration:line-through}
+.ql-indent-1{margin-left:2em}.ql-indent-2{margin-left:4em}.ql-indent-3{margin-left:6em}
+.ql-align-center{text-align:center}.ql-align-right{text-align:right}
+`;
+
+function articleHtml(a, lawName) {
+  const paras = a.paragraphs
+    .map((p) => {
+      const no = a.paragraphs.length > 1 ? `<span class="no">${U.roman(p.no)}</span>` : '';
+      const items = p.items.length ? `<ul class="items">${p.items.map((it) => `<li>${esc(it.no)}、${esc(it.text)}</li>`).join('')}</ul>` : '';
+      return `<p>${no}${esc(p.text)}</p>${items}`;
+    })
+    .join('');
+  return `<h3>${esc(lawName)} ${esc(U.fullLabel(a.key))}</h3><div class="path">${esc(a.path.join(' › '))}</div>${paras}`;
+}
+
+function articleMd(a, lawName) {
+  const lines = [`### ${lawName} ${U.fullLabel(a.key)}`, `_${a.path.join(' › ')}_`, ''];
+  for (const p of a.paragraphs) {
+    lines.push(a.paragraphs.length > 1 ? `${p.no}. ${p.text}` : p.text);
+    for (const it of p.items) lines.push(`    - ${it.no}、${it.text}`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+function buildHtml(note, articles, laws) {
+  const title = note.title || '未命名筆記';
+  const head = [note.week, note.title].filter(Boolean).join(' · ');
+  const arts = articles.map((a) => articleHtml(a, laws[a.law].name)).join('');
+  return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
+<h1>${esc(title)}</h1><div class="meta">${esc(head)} · 匯出自 LawHow</div>
+${arts ? `<h2>相關條文</h2>${arts}` : ''}
+<h2>筆記</h2><section class="note">${note.html || ''}</section>
+</body></html>`;
+}
+
+function buildMarkdown(note, articles, laws) {
+  const title = note.title || '未命名筆記';
+  const parts = [`# ${title}`, ''];
+  if (note.week) parts.push(`_${note.week}_`, '');
+  if (articles.length) {
+    parts.push('## 相關條文', '');
+    for (const a of articles) parts.push(articleMd(a, laws[a.law].name));
+  }
+  parts.push('## 筆記', '', deltaToMarkdown(note.delta));
+  return parts.join('\n');
+}
+
+function safeName(s) {
+  return (s || '未命名筆記').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
+}
+
+module.exports = { buildHtml, buildMarkdown, safeName };
