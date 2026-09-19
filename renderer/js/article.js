@@ -103,13 +103,7 @@
       inp.addEventListener('keydown', async (e) => {
         if (e.key === 'Escape') return done();
         if (e.key !== 'Enter') return;
-        const raw = inp.value.trim();
-        let law = a.law;
-        let rest = raw;
-        if (/^(刑|刑法)/.test(raw)) { law = 'criminal'; rest = raw.replace(/^(刑法|刑)/, ''); }
-        else if (/^(民|民法)/.test(raw)) { law = 'civil'; rest = raw.replace(/^(民法|民)/, ''); }
-        const key = U.normalizeArticleQuery(rest);
-        const id = key ? `${law}:${key}` : null;
+        const id = U.parseRefInput(inp.value, a.law);
         if (!id || !LH.getArticle(id)) {
           inp.style.borderColor = '#c0392b';
           return;

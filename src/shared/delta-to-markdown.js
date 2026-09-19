@@ -2,6 +2,8 @@
 // plus the custom `lawref` embed (rendered as §184).
 'use strict';
 
+const LawUtils = require('./law-utils');
+
 function escapeInline(text) {
   return text.replace(/([*_`~\\])/g, '\\$1');
 }
@@ -9,7 +11,7 @@ function escapeInline(text) {
 function renderSegment(seg) {
   if (seg.embed) {
     const e = seg.embed;
-    if (e.lawref) return e.lawref.label || '§' + (e.lawref.id || '').split(':')[1];
+    if (e.lawref) return e.lawref.id && e.lawref.id.includes(':') ? LawUtils.refLabel(e.lawref.id, null) : e.lawref.label || '';
     if (e.image) return '![](' + e.image + ')';
     return '';
   }

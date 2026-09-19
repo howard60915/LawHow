@@ -22,11 +22,30 @@
     document.getElementById('anote-num').textContent = id ? U.refLabel(id, null) : '';
     status('anote-status', note && note.delta ? '已儲存' : '');
     aq.enable(!!id);
+    renderArticleChips();
+  }
+
+  // Chips for articles cited inside the article note (excluding the note's own article).
+  function renderArticleChips() {
+    const host = document.getElementById('anote-chips');
+    host.innerHTML = '';
+    if (!loadedArticleId) return;
+    const ctxLaw = U.splitId(loadedArticleId).law;
+    for (const id of LH.editor.refIds({ ops: aq.getContents().ops })) {
+      if (id === loadedArticleId) continue;
+      const a = LH.getArticle(id);
+      if (!a) continue;
+      const c = LH.el('span', { class: 'chip' + (a.law !== ctxLaw ? ' cross' : ''), title: a.path.join(' › '), onclick: () => LH.app.selectArticle(id, { from: 'anote-chip' }) },
+        LH.el('b', {}, U.refLabel(id, ctxLaw)),
+        LH.el('span', {}, LH.articleTitle(id) || (a.deleted ? '（刪除）' : '')));
+      host.append(c);
+    }
   }
 
   function scheduleArticleSave() {
     aDirty = true;
     status('anote-status', '儲存中…');
+    renderArticleChips();
     clearTimeout(aTimer);
     aTimer = setTimeout(saveArticleNow, DEBOUNCE);
   }

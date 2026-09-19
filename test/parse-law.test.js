@@ -81,3 +81,13 @@ test('helpers', () => {
   assert.equal(cnToInt('十一'), 11);
   assert.equal(cnToInt('二十四'), 24);
 });
+
+test('parseRefInput', () => {
+  const U = require('../src/shared/law-utils');
+  assert.equal(U.parseRefInput('184', 'civil'), 'civil:184');
+  assert.equal(U.parseRefInput('15之1', 'civil'), 'civil:15-1');
+  assert.equal(U.parseRefInput('刑277', 'civil'), 'criminal:277');
+  assert.equal(U.parseRefInput('民法 第184條之1', 'criminal'), 'civil:184-1');
+  assert.equal(U.parseRefInput('abc', 'civil'), null);
+  assert.equal(U.parseRefInput('', 'civil'), null);
+});

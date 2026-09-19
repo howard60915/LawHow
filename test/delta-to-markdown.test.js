@@ -25,7 +25,7 @@ test('headers, inline formats, lists, quote, code, lawref', () => {
     '2. Ⅰ後段：<u>故意</u>',
     '    - 子項',
     '',
-    '競合時先看 §227 不完全給付。',
+    '競合時先看 民 §227 不完全給付。',
     '',
     '> 引言',
     '',
@@ -35,6 +35,16 @@ test('headers, inline formats, lists, quote, code, lawref', () => {
     '[連結](https://example.com) 與 *斜體*',
     '',
   ].join('\n'));
+});
+
+test('lawref label is derived from id, healing missing or stale labels', () => {
+  const delta = {
+    ops: [
+      { insert: { lawref: { id: 'criminal:277' } } }, { insert: ' ' },
+      { insert: { lawref: { id: 'civil:184', label: 'undefined' } } }, { insert: '\n' },
+    ],
+  };
+  assert.equal(deltaToMarkdown(delta), '刑 §277 民 §184\n');
 });
 
 test('empty delta', () => {

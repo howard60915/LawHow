@@ -210,9 +210,9 @@ button { cursor: pointer; }
 #cnote-meta input:hover, #cnote-meta input:focus { border-bottom-color: var(--lh-border-strong); }
 #cnote-week { width: 64px; flex: none; }
 #cnote-title { flex: 1; min-width: 0; font-weight: 600; }
-#cnote-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px var(--sp4) 0; }
-#cnote-chips:empty { display: none; }
-#cnote-chips .chip { padding: 3px 8px; font-size: 12px; }
+#cnote-chips, #anote-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px var(--sp4) 0; }
+#cnote-chips:empty, #anote-chips:empty { display: none; }
+#cnote-chips .chip, #anote-chips .chip { padding: 3px 8px; font-size: 12px; }
 
 /* toolbar: reuse Quill's snow toolbar classes but restyle to the design */
 .lh-toolbar.ql-toolbar.ql-snow { display: flex; align-items: center; gap: 2px; padding: 4px 6px; margin: var(--sp2) var(--sp3) 0; border: 1px solid var(--lh-border); font-family: var(--font-body); font-size: 12px; color: var(--lh-text-2); flex-wrap: wrap; row-gap: 2px; }
@@ -240,7 +240,10 @@ button { cursor: pointer; }
 .ql-snow .ql-picker.ql-color, .ql-snow .ql-picker.ql-background { width: 26px; }
 .ql-snow .ql-picker.ql-color .ql-picker-label, .ql-snow .ql-picker.ql-background .ql-picker-label { padding: 5px; }
 .ql-snow .ql-picker.ql-color .ql-picker-options, .ql-snow .ql-picker.ql-background .ql-picker-options { width: 128px; padding: 4px; }
-.ql-cite { width: auto !important; height: 24px; display: inline-flex !important; align-items: center; gap: 3px; padding: 0 10px !important; background: var(--lh-accent-tint); color: var(--lh-accent-text) !important; font-weight: 700; white-space: nowrap; margin-left: auto; }
+.lh-toolbar .cite-other { margin-left: auto; width: 92px; height: 24px; border: 1px solid var(--lh-border); background: transparent; padding: 0 8px; font-size: 12px; color: var(--lh-text); font-family: var(--font-cjk); }
+.lh-toolbar .cite-other:focus { border-color: var(--lh-accent); outline: none; }
+.lh-toolbar .cite-other.bad { border-color: #c0392b; }
+.ql-cite { width: auto !important; height: 24px; display: inline-flex !important; align-items: center; gap: 3px; padding: 0 10px !important; background: var(--lh-accent-tint); color: var(--lh-accent-text) !important; font-weight: 700; white-space: nowrap; }
 .ql-cite .sym { font-family: var(--font-heading); font-weight: 400; }
 
 /* editor body */

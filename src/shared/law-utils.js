@@ -62,6 +62,17 @@
     return /^\d+(-\d+)?$/.test(s) ? s : null;
   }
 
+  // Parse user input like "184", "15-1", "刑277", "民法184-1" into an article id.
+  // Bare numbers fall back to `defaultLaw`. Returns null when unparseable.
+  function parseRefInput(raw, defaultLaw) {
+    let law = defaultLaw;
+    let rest = String(raw || '').trim();
+    if (/^(刑法|刑)/.test(rest)) { law = 'criminal'; rest = rest.replace(/^(刑法|刑)/, ''); }
+    else if (/^(民法|民)/.test(rest)) { law = 'civil'; rest = rest.replace(/^(民法|民)/, ''); }
+    const key = normalizeArticleQuery(rest);
+    return key && law ? `${law}:${key}` : null;
+  }
+
   // Detect article references inside an article's text.
   // Returns array of { id, kind: 'auto' } in first-seen order, excluding self.
   const RE_REF = /(民法|刑法|本法)?第([一二三四五六七八九十百千零〇]+)條(?:之([一二三四五六七八九十]+))?/g;
@@ -105,5 +116,5 @@
     return ROMAN[n - 1] || String(n);
   }
 
-  return { LAW_SHORT, LAW_NAME, splitId, shortLabel, fullLabel, refLabel, cnToInt, normalizeArticleQuery, detectRefs, roman };
+  return { LAW_SHORT, LAW_NAME, splitId, shortLabel, fullLabel, refLabel, cnToInt, normalizeArticleQuery, parseRefInput, detectRefs, roman };
 });
