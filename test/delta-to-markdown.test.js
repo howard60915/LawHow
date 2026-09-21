@@ -69,3 +69,14 @@ test('law-utils: labels, query normalization, reference detection', () => {
   });
   assert.deepEqual(refs, ['civil:1173', 'criminal:277', 'civil:339-4', 'civil:1223']);
 });
+
+test('new editor formats: h1/h4 and strike export; font, size, align and indent fall back to plain text', () => {
+  const md = deltaToMarkdown({ ops: [
+    { insert: '總論' }, { insert: '\n', attributes: { header: 1 } },
+    { insert: '小節' }, { insert: '\n', attributes: { header: 4 } },
+    { insert: '明體', attributes: { font: 'ming' } }, { insert: '大字', attributes: { size: 'large' } }, { insert: '劃掉', attributes: { strike: true } }, { insert: '\n' },
+    { insert: '置中' }, { insert: '\n', attributes: { align: 'center' } },
+    { insert: '縮排' }, { insert: '\n', attributes: { indent: 1 } },
+  ] });
+  assert.equal(md, '# 總論\n\n#### 小節\n\n明體大字~~劃掉~~\n\n置中\n\n縮排\n');
+});

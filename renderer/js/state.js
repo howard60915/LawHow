@@ -11,7 +11,7 @@
       sectionById: new Map(), // id → { node, parentId, lawId }
       orderByLaw: { civil: [], criminal: [] },
       currentLaw: 'civil',
-      dirMode: 'tree', // 'tree' | 'starred'
+      dirMode: 'tree', // 'tree' | 'starred' | 'notes'
       selectedArticleId: null,
       notes: { articles: {}, classNotes: [] },
       currentClassNoteId: null,

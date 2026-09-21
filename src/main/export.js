@@ -17,6 +17,11 @@ blockquote{border-left:3px solid #d4d4d7;margin:8px 0;padding:2px 12px;color:#5d
 pre{background:#f5f5f8;padding:10px;overflow:auto}u{text-decoration:underline}s{text-decoration:line-through}
 .ql-indent-1{margin-left:2em}.ql-indent-2{margin-left:4em}.ql-indent-3{margin-left:6em}
 .ql-align-center{text-align:center}.ql-align-right{text-align:right}
+.ql-indent-4{margin-left:8em}.ql-indent-5{margin-left:10em}.ql-indent-6{margin-left:12em}.ql-indent-7{margin-left:14em}.ql-indent-8{margin-left:16em}
+h4{font-size:15px;margin:14px 0 2px;color:#416180}
+.note h1{font-size:23px;margin:26px 0 6px}
+.ql-font-ming{font-family:"Songti TC","PMingLiU","Noto Serif TC",serif}.ql-font-kai{font-family:"Kaiti TC","BiauKai","DFKai-SB",serif}
+.ql-size-small{font-size:.85em}.ql-size-large{font-size:1.25em}.ql-size-huge{font-size:1.65em}
 `;
 
 function articleHtml(a, lawName) {

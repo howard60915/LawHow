@@ -1,4 +1,5 @@
 // Left pane: law tree (collapsible sections + article rows) and the starred list.
+// The third mode, the notes list, lives in notelist.js.
 (function () {
   'use strict';
   const LH = window.LH;
@@ -88,13 +89,18 @@
     const s = LH.state;
     const title = document.getElementById('dir-title');
     if (s.dirMode === 'starred') title.textContent = '考試重點';
+    else if (s.dirMode === 'notes') title.textContent = '筆記';
     else title.textContent = `${U.LAW_NAME[s.currentLaw]} · ${s.laws[s.currentLaw].articles[s.laws[s.currentLaw].articles.length - 1].number} 條`;
     document.getElementById('tree-civil').hidden = !(s.dirMode === 'tree' && s.currentLaw === 'civil');
     document.getElementById('tree-criminal').hidden = !(s.dirMode === 'tree' && s.currentLaw === 'criminal');
     document.getElementById('tree-starred').hidden = s.dirMode !== 'starred';
+    document.getElementById('tree-notes').hidden = s.dirMode !== 'notes';
+    document.getElementById('dir-tools').hidden = s.dirMode === 'notes';
     document.getElementById('rail-star').classList.toggle('active', s.dirMode === 'starred');
+    document.getElementById('rail-notes').classList.toggle('active', s.dirMode === 'notes');
     document.querySelectorAll('#dir-law-menu button').forEach((b) => b.classList.toggle('active', b.dataset.law === s.currentLaw));
     if (s.dirMode === 'starred') renderStarred();
+    if (s.dirMode === 'notes') LH.notelist.render();
   }
 
   function toggleSection(row, force) {
@@ -138,6 +144,7 @@
       }
     }
     setSelected(id);
+    if (LH.state.dirMode === 'notes') return LH.notelist.render();
     const host = LH.state.dirMode === 'starred' ? document.getElementById('tree-starred') : document.getElementById(`tree-${a.law}`);
     const row = host.querySelector(`.tr-art[data-id="${id}"]`);
     if (row) row.scrollIntoView({ block: 'nearest' });

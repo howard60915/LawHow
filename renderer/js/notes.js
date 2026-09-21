@@ -62,6 +62,7 @@
     else delete LH.state.notes.articles[id];
     if (id === loadedArticleId) status('anote-status', '已儲存 ' + LH.fmtTime());
     LH.tree.refreshRow(id);
+    LH.emit('notes:changed');
   }
 
   // ---------- class note ----------
@@ -116,6 +117,7 @@
     refreshClassList();
     renderChips();
     LH.article.refresh();
+    LH.emit('notes:changed');
     LH.api.ui.set({ currentClassNoteId: LH.state.currentClassNoteId });
   }
 
@@ -144,6 +146,7 @@
       if (id === LH.state.currentClassNoteId) status('cnote-status', '已儲存 ' + LH.fmtTime());
       refreshClassList();
       LH.article.refresh();
+      LH.emit('notes:changed');
     }
   }
 

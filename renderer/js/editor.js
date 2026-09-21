@@ -30,18 +30,23 @@
   LawRef.className = 'lawref';
   Quill.register(LawRef, true);
 
+  // Fonts are class-based (ql-font-*); the families live in styles.css and the HTML export CSS.
+  const Font = Quill.import('formats/font');
+  Font.whitelist = ['ming', 'kai'];
+  Quill.register(Font, true);
+
   const SWATCHES = ['#5980a6', '#416180', '#c0392b', '#d9a441', '#2e8b57', '#7a7a7d', '#1d1f20', ''];
   const HIGHLIGHTS = ['#d6ebff', '#f3d36b', '#e8a5b8', '#c8ecc8', '#ffe0b2', ''];
 
   function toolbarHtml() {
     const opts = (list) => list.map((c) => `<option value="${c}"></option>`).join('');
     return `
-      <span class="ql-formats"><select class="ql-header"><option value="2"></option><option value="3"></option><option selected></option></select></span>
+      <span class="ql-formats"><select class="ql-header" title="段落樣式"><option value="1"></option><option value="2"></option><option value="3"></option><option value="4"></option><option selected></option></select><select class="ql-font" title="字型"><option selected></option><option value="ming"></option><option value="kai"></option></select><select class="ql-size" title="字級"><option value="small"></option><option selected></option><option value="large"></option><option value="huge"></option></select></span>
       <span class="sep"></span>
-      <span class="ql-formats"><button class="ql-bold" title="粗體 ⌘B"></button><button class="ql-italic" title="斜體 ⌘I"></button><button class="ql-underline" title="底線 ⌘U"></button></span>
+      <span class="ql-formats"><button class="ql-bold" title="粗體 ⌘B"></button><button class="ql-italic" title="斜體 ⌘I"></button><button class="ql-underline" title="底線 ⌘U"></button><button class="ql-strike" title="刪除線"></button></span>
       <span class="ql-formats"><select class="ql-color" title="文字顏色">${opts(SWATCHES)}</select><select class="ql-background" title="螢光標記">${opts(HIGHLIGHTS)}</select></span>
       <span class="sep"></span>
-      <span class="ql-formats"><button class="ql-list" value="ordered" title="編號清單"></button><button class="ql-list" value="bullet" title="項目清單"></button><button class="ql-link" title="連結"></button><button class="ql-clean" title="清除格式"></button></span>
+      <span class="ql-formats"><button class="ql-list" value="ordered" title="編號清單"></button><button class="ql-list" value="bullet" title="項目清單"></button><button class="ql-blockquote" title="引用區塊"></button><button class="ql-indent" value="-1" title="減少縮排"></button><button class="ql-indent" value="+1" title="增加縮排"></button><select class="ql-align" title="對齊"><option selected></option><option value="center"></option><option value="right"></option></select><button class="ql-link" title="連結"></button><button class="ql-clean" title="清除格式"></button></span>
       <input class="cite-other" type="text" placeholder="引用他條…" title="輸入條號引用其他條文（如 184、15-1、刑277），Enter 插入" spellcheck="false">
       <button class="ql-cite" title="引用目前條文（⌘⇧Q）"><span class="sym">§</span><span>引用</span></button>`;
   }

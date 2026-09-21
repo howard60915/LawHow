@@ -55,6 +55,7 @@ function emptyUi() {
     selectedArticleId: null,
     currentClassNoteId: null,
     paneWidths: { dir: 270, notes: 420 },
+    notesSplit: 0.535,
     expanded: [],
   };
 }

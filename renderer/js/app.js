@@ -73,6 +73,8 @@
       case 'exportMd': return LH.notes.exportCurrent('md');
       case 'openDataFolder': return LH.api.ui.openDataFolder();
       case 'search': return LH.search.focus();
+      case 'notesList': return LH.notelist.toggle();
+      case 'noteSwitcher': return LH.notelist.openSwitcher();
       case 'settings': return toggleSettings();
       case 'law:civil': return switchLaw('civil');
       case 'law:criminal': return switchLaw('criminal');
@@ -101,6 +103,7 @@
     LH.search.init();
     LH.article.init();
     LH.notes.init();
+    LH.notelist.init();
 
     // class note: restore or create
     let cn = s.notes.classNotes.find((n) => n.id === s.ui.currentClassNoteId);
@@ -127,6 +130,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         toggleSettings(false);
+        LH.notelist.closeSwitcher();
         document.getElementById('cnote-menu').hidden = true;
         document.getElementById('dir-law-menu').hidden = true;
       }
