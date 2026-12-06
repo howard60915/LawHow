@@ -66,6 +66,7 @@
 
   // ---------- menu / shortcuts ----------
   function onMenu(action) {
+    if (LH.diagram.isOpen()) return; // menu shortcuts must not edit notes behind the modal
     switch (action) {
       case 'newClassNote': return LH.notes.newClassNote();
       case 'save': return LH.notes.saveNow();
