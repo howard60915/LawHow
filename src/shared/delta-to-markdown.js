@@ -1,8 +1,9 @@
 // Quill Delta → Markdown. Pure JS, no DOM. Supports the formats LawHow's toolbar exposes
-// plus the custom `lawref` embed (rendered as §184).
+// plus the custom `lawref` embed (rendered as §184) and the `diagram` block embed (a list).
 'use strict';
 
 const LawUtils = require('./law-utils');
+const Diagram = require('./diagram');
 
 function escapeInline(text) {
   return text.replace(/([*_`~\\])/g, '\\$1');
@@ -13,6 +14,7 @@ function renderSegment(seg) {
     const e = seg.embed;
     if (e.lawref) return e.lawref.id && e.lawref.id.includes(':') ? LawUtils.refLabel(e.lawref.id, null) : e.lawref.label || '';
     if (e.image) return '![](' + e.image + ')';
+    if (e.diagram) return ['**關係圖**', '', ...Diagram.toText(e.diagram).map((l) => '- ' + escapeInline(l))].join('\n');
     return '';
   }
   let t = escapeInline(seg.text);
@@ -41,6 +43,11 @@ function toLines(ops) {
           cur = { segments: [], attrs: {} };
         }
       });
+    } else if (op.insert && typeof op.insert === 'object' && op.insert.diagram) {
+      // block embed: always a line of its own
+      if (cur.segments.length) lines.push(cur);
+      lines.push({ segments: [{ embed: op.insert, attrs: {} }], attrs: {} });
+      cur = { segments: [], attrs: {} };
     } else if (op.insert && typeof op.insert === 'object') {
       cur.segments.push({ embed: op.insert, attrs: op.attributes || {} });
     }

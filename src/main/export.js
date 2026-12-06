@@ -22,6 +22,7 @@ h4{font-size:15px;margin:14px 0 2px;color:#416180}
 .note h1{font-size:23px;margin:26px 0 6px}
 .ql-font-ming{font-family:"Songti TC","PMingLiU","Noto Serif TC",serif}.ql-font-kai{font-family:"Kaiti TC","BiauKai","DFKai-SB",serif}
 .ql-size-small{font-size:.85em}.ql-size-large{font-size:1.25em}.ql-size-huge{font-size:1.65em}
+.lh-diagram{margin:12px 0;padding:8px;border:1px solid #d4d4d7;background:#f5f5f8;overflow-x:auto}.lh-diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}
 `;
 
 function articleHtml(a, lawName) {

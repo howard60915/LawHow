@@ -1,0 +1,210 @@
+// 法律關係圖: data model, SVG rendering and plain-text rendering. No DOM.
+// Shared by the renderer (Quill embed + editor) and main (Markdown export).
+//
+// data = { nodes: [{ id, label, kind: 'person'|'thing', x, y }],   x/y are grid cells
+//          edges: [{ from, to, label, ref: 'civil:348'|'', style: 'debt'|'real'|'tort' }] }
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./law-utils'));
+  else root.Diagram = factory(root.LawUtils);
+})(typeof self !== 'undefined' ? self : this, function (U) {
+  'use strict';
+
+  const GX = 120; // grid cell width
+  const GY = 90; // grid cell height
+  const PAD = 60; // canvas padding around the grid
+  const COLS = 7;
+  const ROWS = 5;
+  const FONT = 14;
+  const EDGE_FONT = 12;
+  const STYLES = {
+    debt: { name: '債之關係', short: '債', stroke: '#416180', dash: '' },
+    real: { name: '物權變動', short: '物權', stroke: '#416180', dash: '6 4' },
+    tort: { name: '侵權／犯罪', short: '侵權', stroke: '#c0392b', dash: '' },
+  };
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const clampInt = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+  // Rough text width: CJK ≈ 1em, ASCII ≈ .55em. Good enough for boxes behind labels.
+  const textWidth = (s, size) => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 0xff ? size : size * 0.55), 0);
+
+  function normalize(v) {
+    const nodes = (v && Array.isArray(v.nodes) ? v.nodes : [])
+      .filter((n) => n && n.id != null)
+      .map((n) => ({ id: String(n.id), label: String(n.label || ''), kind: n.kind === 'thing' ? 'thing' : 'person', x: clampInt(n.x, COLS - 1), y: clampInt(n.y, ROWS - 1) }));
+    const ids = new Set(nodes.map((n) => n.id));
+    const edges = (v && Array.isArray(v.edges) ? v.edges : [])
+      .filter((e) => e && ids.has(String(e.from)) && ids.has(String(e.to)) && String(e.from) !== String(e.to))
+      .map((e) => ({
+        from: String(e.from),
+        to: String(e.to),
+        label: String(e.label || ''),
+        ref: typeof e.ref === 'string' && e.ref.includes(':') ? e.ref : '',
+        style: STYLES[e.style] ? e.style : 'debt',
+      }));
+    return { nodes, edges };
+  }
+
+  // Width of an edge's label box ("買賣 民 §348"), 0 when it has none.
+  function labelWidth(e) {
+    const label = e.label;
+    const ref = refLabel(e.ref);
+    if (!label && !ref) return 0;
+    return textWidth(label, EDGE_FONT) + (label && ref ? 4 : 0) + textWidth(ref, EDGE_FONT) + 10;
+  }
+
+  const isEmpty = (v) => !v || !Array.isArray(v.nodes) || v.nodes.length === 0;
+  const refLabel = (id) => (id ? U.refLabel(id, null) : '');
+  const edgeText = (e) => [e.label, refLabel(e.ref)].filter(Boolean).join(' ');
+
+  function refIds(v) {
+    const out = [];
+    for (const e of (v && v.edges) || []) if (e.ref && !out.includes(e.ref)) out.push(e.ref);
+    return out;
+  }
+
+  // "當事人：甲、乙、A車" + one line per edge: "甲 → 乙：買賣 民 §348（債）"
+  function toText(v) {
+    const d = normalize(v);
+    const name = new Map(d.nodes.map((n) => [n.id, n.label || '？']));
+    const lines = [];
+    if (d.nodes.length) lines.push('當事人／標的：' + d.nodes.map((n) => name.get(n.id)).join('、'));
+    for (const e of d.edges) {
+      const what = edgeText(e);
+      lines.push(`${name.get(e.from)} → ${name.get(e.to)}${what ? '：' + what : ''}（${STYLES[e.style].short}）`);
+    }
+    return lines;
+  }
+
+  // ---------- geometry ----------
+  function nodeBox(n) {
+    const w = textWidth(n.label || '？', FONT);
+    return n.kind === 'thing' ? { hw: Math.max(26, w / 2 + 12), hh: 17, round: false } : { hw: Math.max(21, w / 2 + 9), hh: Math.max(21, w / 2 + 9), round: true };
+  }
+  const center = (n) => ({ x: PAD + n.x * GX, y: PAD + n.y * GY });
+  // Distance from a node's center to its outline along unit vector (ux, uy).
+  function reach(n, ux, uy) {
+    const b = nodeBox(n);
+    if (b.round) return b.hw;
+    return Math.min(ux ? b.hw / Math.abs(ux) : Infinity, uy ? b.hh / Math.abs(uy) : Infinity);
+  }
+
+  // Edges between the same pair of nodes fan out symmetrically around the straight line,
+  // so a single edge (offset 0) and a 買賣/價金 pair are the same code path.
+  function edgeGeometry(d) {
+    const byId = new Map(d.nodes.map((n) => [n.id, n]));
+    const pairKey = (e) => (e.from < e.to ? e.from + '\u0000' + e.to : e.to + '\u0000' + e.from);
+    const groups = new Map();
+    d.edges.forEach((e, i) => {
+      const k = pairKey(e);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(i);
+    });
+    const out = [];
+    d.edges.forEach((e, i) => {
+      const a = byId.get(e.from);
+      const b = byId.get(e.to);
+      const A = center(a);
+      const B = center(b);
+      const len = Math.hypot(B.x - A.x, B.y - A.y);
+      if (len < 1) return; // stacked nodes: nothing sensible to draw
+      const g = groups.get(pairKey(e));
+      // perpendicular of the canonical direction, so 甲→乙 and 乙→甲 fan to opposite sides
+      const s = e.from < e.to ? 1 : -1;
+      const nx = (-(B.y - A.y) / len) * s;
+      const ny = ((B.x - A.x) / len) * s;
+      // spacing = the labels' extent across the line, so labels on a vertical pair don't collide
+      const w = Math.max(...g.map((j) => labelWidth(d.edges[j])));
+      const spacing = Math.max(34, Math.abs(nx) * w + Math.abs(ny) * 20 + 8);
+      const offset = (g.indexOf(i) - (g.length - 1) / 2) * spacing;
+      const C = { x: (A.x + B.x) / 2 + nx * offset * 2, y: (A.y + B.y) / 2 + ny * offset * 2 };
+      const ua = unit(C.x - A.x, C.y - A.y);
+      const ub = unit(C.x - B.x, C.y - B.y);
+      const S = { x: A.x + ua.x * reach(a, ua.x, ua.y), y: A.y + ua.y * reach(a, ua.x, ua.y) };
+      const E = { x: B.x + ub.x * (reach(b, ub.x, ub.y) + 2), y: B.y + ub.y * (reach(b, ub.x, ub.y) + 2) };
+      const M = { x: 0.25 * S.x + 0.5 * C.x + 0.25 * E.x, y: 0.25 * S.y + 0.5 * C.y + 0.25 * E.y };
+      out.push({ i, e, S, C, E, M, dir: { x: -ub.x, y: -ub.y } });
+    });
+    return out;
+  }
+  function unit(x, y) {
+    const l = Math.hypot(x, y) || 1;
+    return { x: x / l, y: y / l };
+  }
+  const f = (n) => Math.round(n * 10) / 10;
+
+  // ---------- SVG ----------
+  // opts.fixed: draw the whole editing grid (editor canvas); otherwise crop to content.
+  // opts.selected: { node: id } | { edge: index } to highlight.
+  function toSvg(v, opts = {}) {
+    const d = normalize(v);
+    const sel = opts.selected || {};
+    const geo = edgeGeometry(d);
+    const parts = [];
+    const boxes = [];
+
+    if (opts.fixed) {
+      for (let x = 0; x < COLS; x++) for (let y = 0; y < ROWS; y++) parts.push(`<circle class="dg-dot" cx="${PAD + x * GX}" cy="${PAD + y * GY}" r="1.6" fill="#b7b7ba"/>`);
+    }
+
+    for (const g of geo) {
+      const st = STYLES[g.e.style];
+      const on = sel.edge === g.i ? ' sel' : '';
+      const p = `M${f(g.S.x)} ${f(g.S.y)} Q${f(g.C.x)} ${f(g.C.y)} ${f(g.E.x)} ${f(g.E.y)}`;
+      const { x: dx, y: dy } = g.dir;
+      const head = [
+        [g.E.x, g.E.y],
+        [g.E.x - dx * 10 - dy * 5, g.E.y - dy * 10 + dx * 5],
+        [g.E.x - dx * 10 + dy * 5, g.E.y - dy * 10 - dx * 5],
+      ].map(([x, y]) => `${f(x)},${f(y)}`).join(' ');
+      parts.push(`<g class="dg-edge ${g.e.style}${on}" data-edge="${g.i}">`);
+      if (opts.fixed) parts.push(`<path class="dg-hit" d="${p}" fill="none" stroke="transparent" stroke-width="14"/>`);
+      parts.push(`<path class="dg-line" d="${p}" fill="none" stroke="${st.stroke}" stroke-width="1.6"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>`);
+      parts.push(`<polygon class="dg-head" points="${head}" fill="${st.stroke}"/>`);
+      const label = g.e.label;
+      const ref = refLabel(g.e.ref);
+      if (label || ref) {
+        const w = labelWidth(g.e);
+        const box = { x: g.M.x - w / 2, y: g.M.y - 10, w, h: 20 };
+        boxes.push(box);
+        parts.push(`<rect class="dg-label-bg" x="${f(box.x)}" y="${f(box.y)}" width="${f(w)}" height="20" rx="3" fill="#f5f5f8"/>`);
+        parts.push(`<text class="dg-label" x="${f(g.M.x)}" y="${f(g.M.y + 4)}" text-anchor="middle" font-size="${EDGE_FONT}" fill="#2b2b2d">`);
+        if (label) parts.push(esc(label));
+        if (ref) parts.push(`${label ? ' ' : ''}<tspan class="dg-ref" data-ref="${esc(g.e.ref)}" fill="#416180" font-weight="700">${esc(ref)}</tspan>`);
+        parts.push('</text>');
+      }
+      parts.push('</g>');
+    }
+
+    for (const n of d.nodes) {
+      const c = center(n);
+      const b = nodeBox(n);
+      const on = sel.node === n.id ? ' sel' : '';
+      boxes.push({ x: c.x - b.hw, y: c.y - b.hh, w: b.hw * 2, h: b.hh * 2 });
+      parts.push(`<g class="dg-node ${n.kind}${on}" data-node="${esc(n.id)}">`);
+      parts.push(
+        b.round
+          ? `<circle class="dg-shape" cx="${f(c.x)}" cy="${f(c.y)}" r="${f(b.hw)}" fill="#ffffff" stroke="#2b2b2d" stroke-width="1.6"/>`
+          : `<rect class="dg-shape" x="${f(c.x - b.hw)}" y="${f(c.y - b.hh)}" width="${f(b.hw * 2)}" height="${f(b.hh * 2)}" fill="#ffffff" stroke="#2b2b2d" stroke-width="1.6"/>`
+      );
+      parts.push(`<text class="dg-text" x="${f(c.x)}" y="${f(c.y + FONT * 0.36)}" text-anchor="middle" font-size="${FONT}" font-weight="700" fill="#1d1f20">${esc(n.label || '？')}</text>`);
+      parts.push('</g>');
+    }
+
+    let vb;
+    if (opts.fixed || !boxes.length) {
+      vb = { x: 0, y: 0, w: PAD * 2 + (COLS - 1) * GX, h: PAD * 2 + (ROWS - 1) * GY };
+    } else {
+      const x0 = Math.min(...boxes.map((b) => b.x)) - 12;
+      const y0 = Math.min(...boxes.map((b) => b.y)) - 12;
+      const x1 = Math.max(...boxes.map((b) => b.x + b.w)) + 12;
+      const y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 12;
+      vb = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" class="dg" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}" width="${f(vb.w)}" height="${f(vb.h)}" ` +
+      `font-family="-apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif">${parts.join('')}</svg>`
+    );
+  }
+
+  return { GX, GY, PAD, COLS, ROWS, STYLES, normalize, isEmpty, refIds, toText, toSvg, edgeText };
+});
