@@ -56,3 +56,55 @@ test('markdown: diagram becomes its own list block', () => {
   const md = deltaToMarkdown({ ops: [{ insert: '案例\n' }, { insert: { diagram: sample } }, { insert: '結論\n' }] });
   assert.equal(md, ['案例', '', '**關係圖**', '', '- 當事人／標的：甲、乙、丙', '- 甲 → 乙：買賣 民 §348（債）', '- 乙 → 甲：價金 民 §367（債）', '- 甲 → 丙：讓與 民 §761（物權）', '', '結論', ''].join('\n'));
 });
+
+test('parseLine: 甲 買賣 §348 → 乙 and its variants', () => {
+  const p = (t, law) => D.parseLine(t, law || 'civil');
+  assert.deepEqual(p('甲 買賣 §348 → 乙'), { from: '甲', to: '乙', label: '買賣', ref: 'civil:348', style: 'debt' });
+  assert.deepEqual(p('甲 買賣§348->乙'), p('甲 買賣 §348 → 乙'));
+  assert.deepEqual(p('甲　買賣　§348　＞　乙'), p('甲 買賣 §348 → 乙')); // full-width space and arrow
+  assert.deepEqual(p('甲 → 乙 買賣 348'), p('甲 買賣 §348 → 乙')); // words may follow either name
+  assert.deepEqual(p('甲 → A車'), { from: '甲', to: 'A車', label: '', ref: '', style: 'debt' });
+  assert.equal(p('乙 讓與 §761 → 丙').style, 'real');
+  assert.equal(p('丙 侵權行為 §184 → 丁').style, 'tort');
+  const crim = p('丙 刑§277 → 丁');
+  assert.equal(crim.ref, 'criminal:277');
+  assert.equal(crim.label, '');
+  assert.equal(crim.style, 'tort'); // 刑法 article → 侵權／犯罪 line
+  assert.equal(p('甲 §15-1 → 乙').ref, 'civil:15-1');
+  assert.equal(p('甲 277 → 乙', 'criminal').ref, 'criminal:277');
+  assert.equal(D.parseLine('甲 §348 → 乙', null).ref, 'civil:348');
+  assert.equal(p('甲 消費 借貸 §474 → 乙').label, '消費 借貸');
+});
+
+test('parseLine: errors', () => {
+  for (const t of ['', '甲 買賣 乙', '甲 → 乙 → 丙', '→ 乙', '甲 →', '甲 → 甲', '甲 §348 §367 → 乙']) {
+    assert.ok(D.parseLine(t, 'civil').error, t);
+  }
+});
+
+test('addRelation reuses nodes by name, creates missing ones, guesses kind', () => {
+  const d = D.normalize(sample);
+  const i = D.addRelation(d, D.parseLine('乙 讓與 §761 → A車', 'civil'));
+  assert.equal(d.nodes.length, 4);
+  const car = d.nodes[3];
+  assert.deepEqual([car.label, car.kind], ['A車', 'thing']);
+  assert.ok(!sample.nodes.some((n) => n.x === car.x && n.y === car.y));
+  assert.deepEqual(d.edges[i], { from: 'n2', to: car.id, label: '讓與', ref: 'civil:761', style: 'real' });
+  D.addRelation(d, D.parseLine('戊 → 甲', 'civil'));
+  assert.equal(d.nodes[4].kind, 'person');
+  assert.equal(d.nodes.length, 5);
+});
+
+test('addRelation: full grid returns -1 and changes nothing', () => {
+  const d = { nodes: [], edges: [] };
+  for (let k = 0; k < D.COLS * D.ROWS; k++) assert.ok(D.addNode(d, 'x' + k, 'person'));
+  assert.equal(D.addNode(d, 'y', 'person'), null);
+  assert.equal(D.addRelation(d, D.parseLine('甲 → 乙', 'civil')), -1);
+  assert.equal(d.edges.length, 0);
+  assert.equal(D.addRelation(d, D.parseLine('x0 → x1', 'civil')), 0); // existing nodes still link
+});
+
+test('svg: link handles only in the editor', () => {
+  assert.equal((D.toSvg(sample, { fixed: true }).match(/data-handle=/g) || []).length, 3);
+  assert.ok(!D.toSvg(sample).includes('data-handle'));
+});

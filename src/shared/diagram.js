@@ -22,6 +22,17 @@
     tort: { name: '侵權／犯罪', short: '侵權', stroke: '#c0392b', dash: '' },
   };
 
+  // Relation words → line style; first matching style wins. Anything else is 債, unless the
+  // article cited is in 刑法 (then it is 侵權／犯罪).
+  const STYLE_WORDS = {
+    tort: ['侵權', '竊盜', '詐欺', '傷害', '殺人', '毀損', '侵占', '背信', '搶奪', '強盜', '恐嚇', '教唆', '幫助'],
+    real: ['讓與', '交付', '移轉', '抵押', '質權', '物權'],
+  };
+  // A name ending like this is a thing (A車、房屋、土地); everything else is a person.
+  const THING_RE = /(物|車|屋|房|地|錶|畫|貨|機|款|債權|股份)$/;
+  // → -> > ＞ －＞ all mean "to"
+  const ARROW = /\s*(?:→|[-－]?[>＞])\s*/;
+
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clampInt = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
   // Rough text width: CJK ≈ 1em, ASCII ≈ .55em. Good enough for boxes behind labels.
@@ -42,6 +53,67 @@
         style: STYLES[e.style] ? e.style : 'debt',
       }));
     return { nodes, edges };
+  }
+
+  // ---------- quick input: "甲 買賣 §348 → 乙" ----------
+  // Returns { from, to, label, ref, style } (from/to are node labels) or { error }.
+  // Words after either name are the relation; the one that reads as an article is the ref.
+  function parseLine(text, defaultLaw) {
+    const law = defaultLaw || 'civil';
+    // "買賣§348" → "買賣 §348", but keep "刑§277" / "民法§184" whole
+    const sides = String(text || '').replace(/([^\s民刑法])§/g, '$1 §').split(ARROW);
+    if (sides.length !== 2) return { error: '一行寫一條關係，例如：甲 買賣 §348 → 乙' };
+    const [l, r] = sides.map((x) => x.trim().split(/\s+/).filter(Boolean));
+    if (!l.length || !r.length) return { error: '箭頭兩邊都要有名稱' };
+    if (l[0] === r[0]) return { error: '起點和終點不能是同一個' };
+    const words = [...l.slice(1), ...r.slice(1)];
+    const refs = words.filter((w) => U.parseRefInput(w, law));
+    if (refs.length > 1) return { error: '一條關係只能有一個條號' };
+    const ref = refs.length ? U.parseRefInput(refs[0], law) : '';
+    const label = words.filter((w) => w !== refs[0]).join(' ');
+    return { from: l[0], to: r[0], label, ref, style: guessStyle(label, ref) };
+  }
+
+  function guessStyle(label, ref) {
+    const hit = Object.keys(STYLE_WORDS).find((k) => STYLE_WORDS[k].some((w) => label.includes(w)));
+    return hit || (ref.startsWith('criminal:') ? 'tort' : 'debt');
+  }
+  const guessKind = (label) => (THING_RE.test(label) ? 'thing' : 'person');
+
+  // ---------- editing helpers (mutate a normalized diagram) ----------
+  const occupied = (d, x, y, except) => d.nodes.some((n) => n.id !== except && n.x === x && n.y === y);
+
+  // Placement order for new nodes: middle row first, left to right (甲 左、乙 右), every other
+  // cell so neighbours keep room for an arrow and its label; then the remaining cells.
+  const PLACE_ORDER = (() => {
+    const out = [];
+    const add = (x, y) => { if (!out.some((c) => c.x === x && c.y === y)) out.push({ x, y }); };
+    for (const y of [2, 0, 4]) for (let x = 1; x < COLS - 1; x += 2) add(x, y);
+    for (const y of [2, 1, 3, 0, 4]) for (let x = 0; x < COLS; x++) add(x, y);
+    return out;
+  })();
+  const freeCells = (d) => PLACE_ORDER.filter((c) => !occupied(d, c.x, c.y)).map((c) => ({ ...c }));
+
+  // Adds a node at `at` if that cell is free, else at the first free cell. null when full.
+  function addNode(d, label, kind, at) {
+    const cell = at && !occupied(d, at.x, at.y) ? at : freeCells(d)[0];
+    if (!cell) return null;
+    let k = d.nodes.length + 1;
+    while (d.nodes.some((n) => n.id === 'n' + k)) k++;
+    const n = { id: 'n' + k, label, kind, x: cell.x, y: cell.y };
+    d.nodes.push(n);
+    return n;
+  }
+
+  // Adds the edge from parseLine, reusing nodes by label and creating the missing ones.
+  // Returns the new edge's index, or -1 when there is no room for the new nodes.
+  function addRelation(d, p) {
+    const find = (label) => d.nodes.find((n) => n.label === label);
+    const missing = [p.from, p.to].filter((l) => !find(l)).length;
+    if (missing > freeCells(d).length) return -1;
+    const id = (label) => (find(label) || addNode(d, label, guessKind(label))).id;
+    d.edges.push({ from: id(p.from), to: id(p.to), label: p.label, ref: p.ref, style: p.style });
+    return d.edges.length - 1;
   }
 
   // Width of an edge's label box ("買賣 民 §348"), 0 when it has none.
@@ -187,6 +259,8 @@
           : `<rect class="dg-shape" x="${f(c.x - b.hw)}" y="${f(c.y - b.hh)}" width="${f(b.hw * 2)}" height="${f(b.hh * 2)}" fill="#ffffff" stroke="#2b2b2d" stroke-width="1.6"/>`
       );
       parts.push(`<text class="dg-text" x="${f(c.x)}" y="${f(c.y + FONT * 0.36)}" text-anchor="middle" font-size="${FONT}" font-weight="700" fill="#1d1f20">${esc(n.label || '？')}</text>`);
+      // editor only: drag from this dot to draw a relation
+      if (opts.fixed) parts.push(`<circle class="dg-handle" data-handle="${esc(n.id)}" cx="${f(c.x + b.hw)}" cy="${f(c.y)}" r="6"/>`);
       parts.push('</g>');
     }
 
@@ -206,5 +280,5 @@
     );
   }
 
-  return { GX, GY, PAD, COLS, ROWS, STYLES, normalize, isEmpty, refIds, toText, toSvg, edgeText };
+  return { GX, GY, PAD, COLS, ROWS, STYLES, normalize, isEmpty, refIds, toText, toSvg, edgeText, parseLine, occupied, freeCells, addNode, addRelation };
 });

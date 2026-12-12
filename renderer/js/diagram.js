@@ -7,40 +7,42 @@
   const PEOPLE = '甲乙丙丁戊己庚辛壬癸';
   const RELATIONS = ['買賣', '贈與', '租賃', '使用借貸', '消費借貸', '委任', '承攬', '僱傭', '保證', '代理', '債權讓與', '讓與', '交付', '移轉所有權', '設定抵押權', '侵權行為', '不當得利', '無因管理', '竊盜', '詐欺', '傷害', '教唆', '幫助'];
 
-  let root, canvas, side, modeBtns;
+  let root, canvas, side, line, lineMsg;
   let d = null; // working copy
   let origJson = '';
   let done = null;
   let sel = null; // { node: id } | { edge: index }
-  let mode = 'move';
   let edgeStyle = 'debt';
+  const history = []; // quick-input lines, recalled with ↑ ↓
+  let histAt = 0;
   let drag = null; // { id, start: {x,y}, off: {x,y} }
   let link = null; // { from, x, y }
 
   const $ = (sel, el = root) => el.querySelector(sel);
   const isOpen = () => !!root && !root.hidden;
   const nodeById = (id) => d.nodes.find((n) => n.id === id);
-  const occupied = (x, y, except) => d.nodes.some((n) => n.id !== except && n.x === x && n.y === y);
+  const occupied = (x, y, except) => D.occupied(d, x, y, except);
 
   function build() {
     const el = LH.el;
-    modeBtns = ['move', 'link'].map((m) =>
-      el('button', { dataset: { mode: m }, title: m === 'move' ? '拖曳節點移動位置' : '從一個節點拖到另一個節點畫出關係（移動模式下按住 ⇧ 拖曳也可以）', onclick: () => setMode(m) }, m === 'move' ? '移動' : '連線'));
+    line = el('input', { id: 'dgm-line', type: 'text', spellcheck: 'false', autocomplete: 'off', placeholder: '甲 買賣 §348 → 乙　（Enter 加入）', oninput: () => setLineError('') });
+    line.addEventListener('keydown', onLineKey);
+    lineMsg = el('span', { class: 'dgm-msg' });
     canvas = el('div', { id: 'dgm-canvas' });
     side = el('aside', { id: 'dgm-side' });
     root = el('div', { id: 'dgm', hidden: '' },
       el('div', { id: 'dgm-panel' },
         el('div', { id: 'dgm-head' },
           el('span', { class: 'kicker accent' }, '法律關係圖'),
-          el('div', { class: 'dgm-seg' }, ...modeBtns),
           el('button', { class: 'btn', onclick: () => addNode('person') }, '＋ 人'),
           el('button', { class: 'btn', onclick: () => addNode('thing') }, '＋ 物'),
           el('span', { class: 'spacer' }),
           el('button', { class: 'btn btn-secondary', onclick: () => close(false) }, '取消'),
           el('button', { class: 'btn primary', onclick: () => close(true) }, '完成')),
+        el('div', { id: 'dgm-quick' }, line, lineMsg),
         el('div', { id: 'dgm-body' }, canvas, side),
         el('div', { id: 'dgm-foot' },
-          el('span', {}, '雙擊空白處 新增當事人'), el('span', {}, '⇧＋拖曳 連線'), el('span', {}, '⌫ 刪除選取'), el('span', {}, 'esc 完成')),
+          el('span', {}, '雙擊空白處 新增當事人'), el('span', {}, '從節點右側圓點拖曳 連線'), el('span', {}, '拖到空白處 新增並連線'), el('span', {}, '⌫ 刪除選取'), el('span', {}, 'esc 完成')),
         el('datalist', { id: 'dgm-relations' }, ...RELATIONS.map((r) => el('option', { value: r })))));
     root.addEventListener('mousedown', (e) => { if (e.target === root) close(true); });
     canvas.addEventListener('pointerdown', onDown);
@@ -58,9 +60,12 @@
     done = onDone;
     sel = null;
     drag = link = null;
-    setMode('move');
+    line.value = '';
+    setLineError('');
     root.hidden = false;
+    render();
     renderSide();
+    line.focus();
   }
 
   function close(save) {
@@ -71,11 +76,39 @@
     done = null;
   }
 
-  function setMode(m) {
-    mode = m;
-    for (const b of modeBtns) b.classList.toggle('active', b.dataset.mode === m);
-    canvas.dataset.mode = m;
-    render();
+  // ---------- quick input ----------
+  function setLineError(msg) {
+    line.classList.toggle('bad', !!msg);
+    lineMsg.textContent = msg;
+  }
+
+  function submitLine() {
+    const text = line.value.trim();
+    if (!text) return;
+    const p = D.parseLine(text, LH.state.currentLaw);
+    if (p.error) return setLineError(p.error);
+    if (p.ref && !LH.getArticle(p.ref)) return setLineError(`找不到 ${LH.U.refLabel(p.ref, null)}`);
+    const i = D.addRelation(d, p);
+    if (i < 0) return setLineError('格子滿了，先刪掉一些節點');
+    history.push(text);
+    histAt = history.length;
+    line.value = '';
+    setLineError('');
+    select({ edge: i });
+  }
+
+  function onLineKey(e) {
+    if (e.isComposing) return; // Enter that picks an IME candidate is not a submit
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      submitLine();
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && history.length) {
+      e.preventDefault();
+      histAt = Math.min(history.length, Math.max(0, histAt + (e.key === 'ArrowUp' ? -1 : 1)));
+      line.value = history[histAt] || '';
+      setLineError('');
+    }
   }
 
   // ---------- canvas ----------
@@ -100,12 +133,13 @@
   function onDown(e) {
     if (e.button !== 0) return;
     const nodeEl = e.target.closest('[data-node]');
+    const handle = e.target.closest('[data-handle]');
     const edgeEl = e.target.closest('[data-edge]');
     const p = svgPoint(e);
     if (nodeEl) {
       const n = nodeById(nodeEl.dataset.node);
       canvas.setPointerCapture(e.pointerId);
-      if (mode === 'link' || e.shiftKey) {
+      if (handle || e.shiftKey) {
         link = { from: n.id, x: p.x, y: p.y };
       } else {
         const g = toGrid(p);
@@ -144,12 +178,21 @@
       const target = hit && hit.closest('#dgm-canvas [data-node]');
       const from = link.from;
       link = null;
-      if (target && target.dataset.node !== from) {
-        d.edges.push({ from, to: target.dataset.node, label: '', ref: '', style: edgeStyle });
+      // dropped on blank space: a new party there, linked
+      const to = target ? target.dataset.node : dropNode(e);
+      if (to && to !== from) {
+        d.edges.push({ from, to, label: '', ref: '', style: edgeStyle });
         select({ edge: d.edges.length - 1 });
         focusSide('.dgm-rel');
       } else render();
     }
+  }
+
+  function dropNode(e) {
+    const g = clampGrid(toGrid(svgPoint(e)));
+    const cell = { x: Math.round(g.x), y: Math.round(g.y) };
+    if (occupied(cell.x, cell.y)) return null;
+    return newNode('person', cell).id;
   }
 
   function onDblClick(e) {
@@ -158,24 +201,17 @@
     addNode('person', { x: Math.round(g.x), y: Math.round(g.y) });
   }
 
-  function freeCell() {
-    // fill from the middle row outward, left to right — the usual 甲 左、乙 右 layout
-    const rows = [2, 1, 3, 0, 4];
-    for (const y of rows) for (let x = 1; x < D.COLS - 1; x++) if (!occupied(x, y)) return { x, y };
-    for (const y of rows) for (let x = 0; x < D.COLS; x++) if (!occupied(x, y)) return { x, y };
-    return null;
+  // A node with the next unused default name (甲、乙… / A物、B物…). null when the grid is full.
+  function newNode(kind, at) {
+    const used = new Set(d.nodes.map((n) => n.label));
+    const pool = kind === 'person' ? [...PEOPLE] : [...'ABCDEFGHIJ'].map((c) => c + '物');
+    return D.addNode(d, pool.find((l) => !used.has(l)) || '', kind, at);
   }
 
   function addNode(kind, at) {
-    const cell = at && !occupied(at.x, at.y) ? at : freeCell();
-    if (!cell) return;
-    const used = new Set(d.nodes.map((n) => n.label));
-    const pool = kind === 'person' ? [...PEOPLE] : [...'ABCDEFGHIJ'].map((c) => c + '物');
-    const label = pool.find((l) => !used.has(l)) || '';
-    let k = d.nodes.length + 1;
-    while (nodeById('n' + k)) k++;
-    d.nodes.push({ id: 'n' + k, label, kind, x: cell.x, y: cell.y });
-    select({ node: 'n' + k });
+    const n = newNode(kind, at);
+    if (!n) return;
+    select({ node: n.id });
     focusSide('.dgm-name');
   }
 
@@ -197,7 +233,7 @@
   }
 
   function onKey(e) {
-    if (!isOpen()) return;
+    if (!isOpen() || e.isComposing) return;
     const typing = e.target.closest && e.target.closest('input, textarea');
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -206,7 +242,7 @@
     } else if ((e.key === 'Backspace' || e.key === 'Delete') && !typing) {
       e.preventDefault();
       deleteSelected();
-    } else if (e.key === 'Enter' && typing) {
+    } else if (e.key === 'Enter' && typing && e.target !== line) { // the quick input submits instead
       e.target.blur();
     } else return;
     e.stopPropagation();
@@ -272,9 +308,9 @@
       side.append(
         el('div', { class: 'dgm-title' }, '怎麼畫'),
         el('ol', { class: 'dgm-help' },
-          el('li', {}, '「＋ 人」「＋ 物」或雙擊空白處，新增甲、乙、A車。'),
-          el('li', {}, '切到「連線」，從甲拖到乙，畫出一條關係。'),
-          el('li', {}, '點選箭頭，填上法律關係與條號；條號在筆記裡點一下就能跳到該條。')),
+          el('li', {}, '在上方輸入「甲 買賣 §348 → 乙」按 Enter，沒有的節點會自動建立。'),
+          el('li', {}, '或從節點右側的圓點拖到另一個節點；拖到空白處會新增一個當事人。'),
+          el('li', {}, '點選箭頭可以改法律關係、條號與線型；條號在筆記裡點一下就能跳到該條。')),
         el('div', { class: 'dgm-title' }, '線型'),
         el('ul', { class: 'dgm-legend' },
           ...Object.entries(D.STYLES).map(([k, s]) => el('li', { class: k }, el('i'), s.name))));

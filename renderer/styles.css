@@ -347,11 +347,18 @@ button { cursor: pointer; }
 .dgm-seg button { border: 0; background: transparent; color: var(--lh-text-2); font-size: 12.5px; padding: 5px 12px; white-space: nowrap; }
 .dgm-seg button + button { border-left: 1px solid var(--lh-border); }
 .dgm-seg button.active { background: var(--lh-accent); color: var(--lh-on-accent); }
+#dgm-quick { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--lh-border); }
+#dgm-line { flex: 1; height: 32px; border: 1px solid var(--lh-border-strong); background: transparent; padding: 0 10px; font-family: var(--font-cjk); font-size: 14px; color: var(--lh-text); }
+#dgm-line:focus { border-color: var(--lh-accent); }
+#dgm-line.bad { border-color: #c0392b; }
+.dgm-msg { font-size: 12px; color: #c0392b; white-space: nowrap; }
+.dgm-msg:empty { display: none; }
 #dgm-body { display: flex; min-height: 0; flex: 1; }
 #dgm-canvas { flex: 1; min-width: 0; padding: 8px; overflow: auto; user-select: none; touch-action: none; }
 #dgm-canvas svg { display: block; width: 100%; height: auto; }
 #dgm-canvas .dg-node { cursor: grab; }
-#dgm-canvas[data-mode="link"] .dg-node { cursor: crosshair; }
+#dgm-canvas .dg-handle { fill: var(--lh-accent); stroke: var(--lh-bg); stroke-width: 2; cursor: crosshair; opacity: 0; transition: opacity .1s; }
+#dgm-canvas .dg-node:hover .dg-handle, #dgm-canvas .dg-node.sel .dg-handle { opacity: 1; }
 #dgm-canvas .dg-edge { cursor: pointer; }
 #dgm-canvas .dg-node.sel .dg-shape { stroke: var(--lh-accent); stroke-width: 3; }
 #dgm-canvas .dg-edge.sel .dg-line { stroke-width: 3; }
