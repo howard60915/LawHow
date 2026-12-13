@@ -379,4 +379,7 @@ button { cursor: pointer; }
 .dgm-legend i { display: inline-block; width: 34px; margin-right: 8px; vertical-align: middle; border-top: 2px solid var(--lh-accent-text); }
 .dgm-legend .real i { border-top-style: dashed; }
 .dgm-legend .tort i { border-top-color: #c0392b; }
+.dgm-legend .agency i { border-top-style: dotted; }
+.dgm-field textarea { border: 1px solid var(--lh-border-strong); background: transparent; padding: 6px 8px; font-family: var(--font-cjk); font-size: 13px; resize: vertical; color: var(--lh-text); }
+.dgm-field textarea:focus { border-color: var(--lh-accent); }
 #dgm-foot { display: flex; gap: 16px; padding: 6px 14px; border-top: 1px solid var(--lh-border); font-size: 11px; color: var(--lh-muted); }

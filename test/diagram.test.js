@@ -24,7 +24,7 @@ test('normalize drops dangling/self edges, clamps coords, defaults style', () =>
   });
   assert.deepEqual(d.nodes[0], { id: 'a', label: '甲', kind: 'person', x: D.COLS - 1, y: 0 });
   assert.equal(d.nodes[1].kind, 'thing');
-  assert.deepEqual(d.edges, [{ from: 'a', to: 'b', label: '', ref: '', style: 'debt' }]);
+  assert.deepEqual(d.edges, [{ from: 'a', to: 'b', label: '', ref: '', style: 'debt', dir: 'to', line: '', note: '' }]);
   assert.deepEqual(D.normalize(null), { nodes: [], edges: [] });
   assert.ok(D.isEmpty(null) && D.isEmpty({ nodes: [] }) && !D.isEmpty(sample));
 });
@@ -59,11 +59,11 @@ test('markdown: diagram becomes its own list block', () => {
 
 test('parseLine: 甲 買賣 §348 → 乙 and its variants', () => {
   const p = (t, law) => D.parseLine(t, law || 'civil');
-  assert.deepEqual(p('甲 買賣 §348 → 乙'), { from: '甲', to: '乙', label: '買賣', ref: 'civil:348', style: 'debt' });
+  assert.deepEqual(p('甲 買賣 §348 → 乙'), { from: '甲', to: '乙', label: '買賣', ref: 'civil:348', style: 'debt', dir: 'to', line: '', note: '' });
   assert.deepEqual(p('甲 買賣§348->乙'), p('甲 買賣 §348 → 乙'));
   assert.deepEqual(p('甲　買賣　§348　＞　乙'), p('甲 買賣 §348 → 乙')); // full-width space and arrow
   assert.deepEqual(p('甲 → 乙 買賣 348'), p('甲 買賣 §348 → 乙')); // words may follow either name
-  assert.deepEqual(p('甲 → A車'), { from: '甲', to: 'A車', label: '', ref: '', style: 'debt' });
+  assert.deepEqual(p('甲 → A車'), { from: '甲', to: 'A車', label: '', ref: '', style: 'debt', dir: 'to', line: '', note: '' });
   assert.equal(p('乙 讓與 §761 → 丙').style, 'real');
   assert.equal(p('丙 侵權行為 §184 → 丁').style, 'tort');
   const crim = p('丙 刑§277 → 丁');
@@ -89,7 +89,7 @@ test('addRelation reuses nodes by name, creates missing ones, guesses kind', () 
   const car = d.nodes[3];
   assert.deepEqual([car.label, car.kind], ['A車', 'thing']);
   assert.ok(!sample.nodes.some((n) => n.x === car.x && n.y === car.y));
-  assert.deepEqual(d.edges[i], { from: 'n2', to: car.id, label: '讓與', ref: 'civil:761', style: 'real' });
+  assert.deepEqual(d.edges[i], { from: 'n2', to: car.id, label: '讓與', ref: 'civil:761', style: 'real', dir: 'to', line: '', note: '' });
   D.addRelation(d, D.parseLine('戊 → 甲', 'civil'));
   assert.equal(d.nodes[4].kind, 'person');
   assert.equal(d.nodes.length, 5);
@@ -107,4 +107,50 @@ test('addRelation: full grid returns -1 and changes nothing', () => {
 test('svg: link handles only in the editor', () => {
   assert.equal((D.toSvg(sample, { fixed: true }).match(/data-handle=/g) || []).length, 3);
   assert.ok(!D.toSvg(sample).includes('data-handle'));
+});
+
+test('parseLine: 契約線, 合意, 線條, 要件, 代理', () => {
+  const p = (t) => D.parseLine(t, 'civil');
+  assert.equal(p('甲 買賣 §345 — 乙').dir, 'none');
+  assert.equal(p('甲 買賣 §345 -- 乙').dir, 'none');
+  assert.equal(p('甲 買賣 ── 乙').dir, 'none');
+  assert.equal(p('甲 --> 乙').dir, 'to'); // --> is an arrow, not a 契約線 plus >
+  assert.equal(p('甲 --> 乙').label, '');
+  const m = p('甲 合意 →← 乙');
+  assert.deepEqual([m.dir, m.line, m.label], ['meet', 'dashed', '合意']); // 合意 defaults to dashed
+  assert.equal(p('甲 合意 >< 乙').dir, 'meet');
+  assert.equal(p('甲 合意 實線 →← 乙').line, 'solid');
+  assert.deepEqual([p('甲 意思表示 虛線 → 乙').line, p('甲 意思表示 虛線 → 乙').label], ['dashed', '意思表示']);
+  const a = p('丙 代理 §103 → 乙 ：代理權、意思表示， 本人名義');
+  assert.deepEqual([a.style, a.ref, a.label, a.note], ['agency', 'civil:103', '代理', '代理權、意思表示、本人名義']);
+  assert.equal(p('甲 授權 §167 → 丙').style, 'agency');
+  assert.equal(p('甲 僱傭 §482 → 丙').style, 'debt');
+  assert.equal(p('甲 → 乙 : a, b').note, 'a、b');
+  assert.ok(p('甲 →← 乙 → 丙').error);
+});
+
+test('dir, line and note: normalize, text and svg', () => {
+  const d = D.normalize({
+    nodes: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙', x: 4 }, { id: 'c', label: '丙', x: 2, y: 3 }],
+    edges: [
+      { from: 'a', to: 'b', label: '買賣', ref: 'civil:345', dir: 'none' },
+      { from: 'a', to: 'b', label: '合意', dir: 'meet', line: 'dashed' },
+      { from: 'c', to: 'b', label: '代理', style: 'agency', note: '代理權\n意思表示、本人名義' },
+      { from: 'a', to: 'c', dir: 'sideways', line: 'wavy' },
+    ],
+  });
+  assert.deepEqual(d.edges.map((e) => [e.dir, e.line]), [['none', ''], ['meet', 'dashed'], ['to', ''], ['to', '']]);
+  assert.equal(d.edges[2].note, '代理權、意思表示、本人名義');
+  assert.deepEqual(D.toText(d).slice(1), [
+    '甲 — 乙：買賣 民 §345（債）',
+    '甲 →← 乙：合意（債）',
+    '丙 → 乙：代理（代理）；要件：代理權、意思表示、本人名義',
+    '甲 → 丙（債）',
+  ]);
+  const svg = D.toSvg(d);
+  const heads = [...svg.matchAll(/<g class="dg-edge[^>]*>(.*?)<\/g>/g)].map((m) => (m[1].match(/dg-head/g) || []).length);
+  assert.deepEqual(heads, [0, 2, 1, 1]);
+  assert.ok(svg.includes('stroke-dasharray="6 4"') && svg.includes('stroke-dasharray="1.5 4"'));
+  assert.equal((svg.match(/class="dg-note"/g) || []).length, 3);
+  assert.ok(!svg.includes('NaN'));
 });

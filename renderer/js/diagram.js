@@ -181,7 +181,7 @@
       // dropped on blank space: a new party there, linked
       const to = target ? target.dataset.node : dropNode(e);
       if (to && to !== from) {
-        d.edges.push({ from, to, label: '', ref: '', style: edgeStyle });
+        d.edges.push({ from, to, label: '', ref: '', style: edgeStyle, dir: 'to', line: '', note: '' });
         select({ edge: d.edges.length - 1 });
         focusSide('.dgm-rel');
       } else render();
@@ -242,7 +242,7 @@
     } else if ((e.key === 'Backspace' || e.key === 'Delete') && !typing) {
       e.preventDefault();
       deleteSelected();
-    } else if (e.key === 'Enter' && typing && e.target !== line) { // the quick input submits instead
+    } else if (e.key === 'Enter' && typing && e.target.tagName === 'INPUT' && e.target !== line) { // quick input submits; textarea takes newlines
       e.target.blur();
     } else return;
     e.stopPropagation();
@@ -301,6 +301,9 @@
         field('法律關係', el('input', { class: 'dgm-rel', type: 'text', list: 'dgm-relations', value: e.label, spellcheck: 'false', placeholder: '買賣、讓與…', oninput: (ev) => { e.label = ev.target.value.trim(); render(); } })),
         field('條號', refInput, refInfo),
         field('線型', seg(Object.entries(D.STYLES).map(([k, s]) => [k, s.name]), e.style, (k) => { e.style = edgeStyle = k; select(sel); })),
+        field('方向', seg([['to', '→ 單向'], ['none', '— 無箭頭'], ['meet', '→← 合意']], e.dir, (k) => { e.dir = k; select(sel); })),
+        field('線條', seg([['', '依線型'], ['solid', '實線'], ['dashed', '虛線'], ['dotted', '點線']], e.line, (k) => { e.line = k; select(sel); })),
+        field('要件／註記', el('textarea', { class: 'dgm-note', rows: 3, spellcheck: 'false', placeholder: '代理權、意思表示、本人名義\n（一行一項，或用、分隔）', oninput: (ev) => { e.note = ev.target.value.split(/[、，,\n]/).map((x) => x.trim()).filter(Boolean).join('、'); render(); } }, e.note.split('、').join('\n'))),
         el('div', { class: 'dgm-row' },
           el('button', { class: 'btn btn-secondary', onclick: () => { [e.from, e.to] = [e.to, e.from]; select(sel); } }, '⇄ 反轉方向'),
           el('button', { class: 'btn btn-secondary danger', onclick: deleteSelected }, '刪除')));
@@ -309,6 +312,7 @@
         el('div', { class: 'dgm-title' }, '怎麼畫'),
         el('ol', { class: 'dgm-help' },
           el('li', {}, '在上方輸入「甲 買賣 §348 → 乙」按 Enter，沒有的節點會自動建立。'),
+          el('li', {}, '箭頭：→ 單向、— 無箭頭（契約）、→← 合意；加「虛線」「點線」改線條；「：」後面寫要件，例如「丙 代理 §103 → 乙 ：代理權、意思表示、本人名義」。'),
           el('li', {}, '或從節點右側的圓點拖到另一個節點；拖到空白處會新增一個當事人。'),
           el('li', {}, '點選箭頭可以改法律關係、條號與線型；條號在筆記裡點一下就能跳到該條。')),
         el('div', { class: 'dgm-title' }, '線型'),

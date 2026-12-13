@@ -2,7 +2,10 @@
 // Shared by the renderer (Quill embed + editor) and main (Markdown export).
 //
 // data = { nodes: [{ id, label, kind: 'person'|'thing', x, y }],   x/y are grid cells
-//          edges: [{ from, to, label, ref: 'civil:348'|'', style: 'debt'|'real'|'tort' }] }
+//          edges: [{ from, to, label, ref: 'civil:348'|'', style: 'debt'|'real'|'tort'|'agency',
+//                    dir: 'to'|'none'|'meet',   → / 契約線（無箭頭）/ 合意（相向箭頭）
+//                    line: ''|'solid'|'dashed'|'dotted',   '' = the style's own line
+//                    note: '代理權、意思表示、本人名義' }] }   要件／註記, items split on 、，, or newline
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./law-utils'));
   else root.Diagram = factory(root.LawUtils);
@@ -16,22 +19,33 @@
   const ROWS = 5;
   const FONT = 14;
   const EDGE_FONT = 12;
+  const NOTE_FONT = 11;
   const STYLES = {
     debt: { name: '債之關係', short: '債', stroke: '#416180', dash: '' },
     real: { name: '物權變動', short: '物權', stroke: '#416180', dash: '6 4' },
     tort: { name: '侵權／犯罪', short: '侵權', stroke: '#c0392b', dash: '' },
+    agency: { name: '代理／授權', short: '代理', stroke: '#416180', dash: '1.5 4' },
   };
+  const LINES = { solid: '', dashed: '6 4', dotted: '1.5 4' };
+  const LINE_WORDS = { 實線: 'solid', 虛線: 'dashed', 點線: 'dotted' };
+  const DIRS = { to: '→', none: '—', meet: '→←' };
 
   // Relation words → line style; first matching style wins. Anything else is 債, unless the
   // article cited is in 刑法 (then it is 侵權／犯罪).
   const STYLE_WORDS = {
     tort: ['侵權', '竊盜', '詐欺', '傷害', '殺人', '毀損', '侵占', '背信', '搶奪', '強盜', '恐嚇', '教唆', '幫助'],
     real: ['讓與', '交付', '移轉', '抵押', '質權', '物權'],
+    agency: ['代理', '授權'],
   };
   // A name ending like this is a thing (A車、房屋、土地); everything else is a person.
   const THING_RE = /(物|車|屋|房|地|錶|畫|貨|機|款|債權|股份)$/;
-  // → -> > ＞ －＞ all mean "to"
-  const ARROW = /\s*(?:→|[-－]?[>＞])\s*/;
+  // Tried in order, so →← is not read as →, and --> is not read as --.
+  const ARROWS = [
+    ['meet', /\s*(?:→\s*←|[>＞]\s*[<＜])\s*/], // →←  ><
+    ['to', /\s*(?:→|[-－]*[>＞])\s*/], // →  ->  >
+    ['none', /\s*(?:—+|─+|-{2,}|－{2,})\s*/], // —  ──  --
+  ];
+  const noteItems = (note) => String(note || '').split(/[、，,\n]/).map((x) => x.trim()).filter(Boolean);
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clampInt = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
@@ -51,27 +65,41 @@
         label: String(e.label || ''),
         ref: typeof e.ref === 'string' && e.ref.includes(':') ? e.ref : '',
         style: STYLES[e.style] ? e.style : 'debt',
+        dir: DIRS[e.dir] ? e.dir : 'to',
+        line: LINES[e.line] != null ? e.line : '',
+        note: noteItems(e.note).join('、'),
       }));
     return { nodes, edges };
   }
 
-  // ---------- quick input: "甲 買賣 §348 → 乙" ----------
-  // Returns { from, to, label, ref, style } (from/to are node labels) or { error }.
-  // Words after either name are the relation; the one that reads as an article is the ref.
+  // ---------- quick input: "甲 買賣 §348 → 乙 ：要件、要件" ----------
+  // Returns an edge with node labels as from/to, or { error }. Words after either name are the
+  // relation; the one that reads as an article is the ref; 實線/虛線/點線 set the line;
+  // everything after a colon is the note.
   function parseLine(text, defaultLaw) {
     const law = defaultLaw || 'civil';
+    const raw = String(text || '');
+    const colon = raw.search(/[:：]/);
+    const note = colon < 0 ? '' : noteItems(raw.slice(colon + 1)).join('、');
     // "買賣§348" → "買賣 §348", but keep "刑§277" / "民法§184" whole
-    const sides = String(text || '').replace(/([^\s民刑法])§/g, '$1 §').split(ARROW);
-    if (sides.length !== 2) return { error: '一行寫一條關係，例如：甲 買賣 §348 → 乙' };
+    const body = (colon < 0 ? raw : raw.slice(0, colon)).replace(/([^\s民刑法])§/g, '$1 §');
+    const hit = ARROWS.find(([, re]) => re.test(body));
+    if (!hit) return { error: '一行寫一條關係，例如：甲 買賣 §348 → 乙' };
+    const [dir, re] = hit;
+    const sides = body.split(re);
+    if (sides.length !== 2 || sides.some((x) => ARROWS.some(([, r]) => r.test(x)))) return { error: '一行只能有一個箭頭' };
     const [l, r] = sides.map((x) => x.trim().split(/\s+/).filter(Boolean));
     if (!l.length || !r.length) return { error: '箭頭兩邊都要有名稱' };
     if (l[0] === r[0]) return { error: '起點和終點不能是同一個' };
     const words = [...l.slice(1), ...r.slice(1)];
-    const refs = words.filter((w) => U.parseRefInput(w, law));
+    const lines = words.filter((w) => LINE_WORDS[w]);
+    const refs = words.filter((w) => !LINE_WORDS[w] && U.parseRefInput(w, law));
     if (refs.length > 1) return { error: '一條關係只能有一個條號' };
     const ref = refs.length ? U.parseRefInput(refs[0], law) : '';
-    const label = words.filter((w) => w !== refs[0]).join(' ');
-    return { from: l[0], to: r[0], label, ref, style: guessStyle(label, ref) };
+    const label = words.filter((w) => w !== refs[0] && !LINE_WORDS[w]).join(' ');
+    // 合意 is drawn dashed unless a line word says otherwise
+    const line = lines.length ? LINE_WORDS[lines[lines.length - 1]] : dir === 'meet' ? 'dashed' : '';
+    return { from: l[0], to: r[0], label, ref, style: guessStyle(label, ref), dir, line, note };
   }
 
   function guessStyle(label, ref) {
@@ -112,7 +140,7 @@
     const missing = [p.from, p.to].filter((l) => !find(l)).length;
     if (missing > freeCells(d).length) return -1;
     const id = (label) => (find(label) || addNode(d, label, guessKind(label))).id;
-    d.edges.push({ from: id(p.from), to: id(p.to), label: p.label, ref: p.ref, style: p.style });
+    d.edges.push({ from: id(p.from), to: id(p.to), label: p.label, ref: p.ref, style: p.style, dir: p.dir, line: p.line, note: p.note });
     return d.edges.length - 1;
   }
 
@@ -142,7 +170,8 @@
     if (d.nodes.length) lines.push('當事人／標的：' + d.nodes.map((n) => name.get(n.id)).join('、'));
     for (const e of d.edges) {
       const what = edgeText(e);
-      lines.push(`${name.get(e.from)} → ${name.get(e.to)}${what ? '：' + what : ''}（${STYLES[e.style].short}）`);
+      const note = e.note ? `；要件：${e.note}` : '';
+      lines.push(`${name.get(e.from)} ${DIRS[e.dir]} ${name.get(e.to)}${what ? '：' + what : ''}（${STYLES[e.style].short}）${note}`);
     }
     return lines;
   }
@@ -194,9 +223,24 @@
       const S = { x: A.x + ua.x * reach(a, ua.x, ua.y), y: A.y + ua.y * reach(a, ua.x, ua.y) };
       const E = { x: B.x + ub.x * (reach(b, ub.x, ub.y) + 2), y: B.y + ub.y * (reach(b, ub.x, ub.y) + 2) };
       const M = { x: 0.25 * S.x + 0.5 * C.x + 0.25 * E.x, y: 0.25 * S.y + 0.5 * C.y + 0.25 * E.y };
-      out.push({ i, e, S, C, E, M, dir: { x: -ub.x, y: -ub.y } });
+      out.push({ i, e, S, C, E, M, heads: heads(e, S, C, E, M) });
     });
     return out;
+  }
+  // Arrowheads as { at, d }: the tip and the unit direction it points.
+  // to: one at the end. none: no head. meet: two pointing at each other beside the label.
+  function heads(e, S, C, E, M) {
+    if (e.dir === 'none') return [];
+    if (e.dir === 'to') return [{ at: E, d: unit(E.x - C.x, E.y - C.y) }];
+    // tangents at the curve's midpoint, one coming from each end
+    const da = unit(E.x - S.x, E.y - S.y);
+    // half the label's extent along the line, so the tips sit just outside its box
+    const w = labelWidth(e);
+    const gap = w ? Math.abs(da.x) * (w / 2) + Math.abs(da.y) * 10 + 3 : 6;
+    return [
+      { at: { x: M.x - da.x * gap, y: M.y - da.y * gap }, d: da },
+      { at: { x: M.x + da.x * gap, y: M.y + da.y * gap }, d: { x: -da.x, y: -da.y } },
+    ];
   }
   function unit(x, y) {
     const l = Math.hypot(x, y) || 1;
@@ -222,16 +266,18 @@
       const st = STYLES[g.e.style];
       const on = sel.edge === g.i ? ' sel' : '';
       const p = `M${f(g.S.x)} ${f(g.S.y)} Q${f(g.C.x)} ${f(g.C.y)} ${f(g.E.x)} ${f(g.E.y)}`;
-      const { x: dx, y: dy } = g.dir;
-      const head = [
-        [g.E.x, g.E.y],
-        [g.E.x - dx * 10 - dy * 5, g.E.y - dy * 10 + dx * 5],
-        [g.E.x - dx * 10 + dy * 5, g.E.y - dy * 10 - dx * 5],
-      ].map(([x, y]) => `${f(x)},${f(y)}`).join(' ');
+      const dash = g.e.line ? LINES[g.e.line] : st.dash;
       parts.push(`<g class="dg-edge ${g.e.style}${on}" data-edge="${g.i}">`);
       if (opts.fixed) parts.push(`<path class="dg-hit" d="${p}" fill="none" stroke="transparent" stroke-width="14"/>`);
-      parts.push(`<path class="dg-line" d="${p}" fill="none" stroke="${st.stroke}" stroke-width="1.6"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>`);
-      parts.push(`<polygon class="dg-head" points="${head}" fill="${st.stroke}"/>`);
+      parts.push(`<path class="dg-line" d="${p}" fill="none" stroke="${st.stroke}" stroke-width="1.6" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
+      for (const { at, d: { x: dx, y: dy } } of g.heads) {
+        const pts = [
+          [at.x, at.y],
+          [at.x - dx * 10 - dy * 5, at.y - dy * 10 + dx * 5],
+          [at.x - dx * 10 + dy * 5, at.y - dy * 10 - dx * 5],
+        ].map(([x, y]) => `${f(x)},${f(y)}`).join(' ');
+        parts.push(`<polygon class="dg-head" points="${pts}" fill="${st.stroke}"/>`);
+      }
       const label = g.e.label;
       const ref = refLabel(g.e.ref);
       if (label || ref) {
@@ -243,6 +289,16 @@
         if (label) parts.push(esc(label));
         if (ref) parts.push(`${label ? ' ' : ''}<tspan class="dg-ref" data-ref="${esc(g.e.ref)}" fill="#416180" font-weight="700">${esc(ref)}</tspan>`);
         parts.push('</text>');
+      }
+      // 要件: a small list under the label (or under the line's middle when there is no label)
+      const items = noteItems(g.e.note);
+      if (items.length) {
+        const w = Math.max(...items.map((t) => textWidth(t, NOTE_FONT))) + 12;
+        const top = g.M.y + (label || ref ? 12 : 6);
+        const box = { x: g.M.x - w / 2, y: top, w, h: items.length * 15 + 6 };
+        boxes.push(box);
+        parts.push(`<rect class="dg-note-bg" x="${f(box.x)}" y="${f(box.y)}" width="${f(w)}" height="${f(box.h)}" rx="3" fill="#ffffff" stroke="#d4d4d8" stroke-width="1"/>`);
+        items.forEach((t, k) => parts.push(`<text class="dg-note" x="${f(g.M.x)}" y="${f(top + 15 + k * 15)}" text-anchor="middle" font-size="${NOTE_FONT}" fill="#55575a">${esc(t)}</text>`));
       }
       parts.push('</g>');
     }
@@ -280,5 +336,5 @@
     );
   }
 
-  return { GX, GY, PAD, COLS, ROWS, STYLES, normalize, isEmpty, refIds, toText, toSvg, edgeText, parseLine, occupied, freeCells, addNode, addRelation };
+  return { GX, GY, PAD, COLS, ROWS, STYLES, LINES, DIRS, normalize, isEmpty, refIds, toText, toSvg, edgeText, parseLine, occupied, freeCells, addNode, addRelation };
 });
