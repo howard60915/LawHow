@@ -5,14 +5,13 @@
   const LH = window.LH;
   const D = window.Diagram;
   const PEOPLE = '甲乙丙丁戊己庚辛壬癸';
-  const RELATIONS = ['買賣', '贈與', '租賃', '使用借貸', '消費借貸', '委任', '承攬', '僱傭', '保證', '代理', '債權讓與', '讓與', '交付', '移轉所有權', '設定抵押權', '侵權行為', '不當得利', '無因管理', '竊盜', '詐欺', '傷害', '教唆', '幫助'];
+  const RELATIONS = ['買賣', '贈與', '租賃', '使用借貸', '消費借貸', '委任', '承攬', '僱傭', '保證', '代理', '債權讓與', '讓與', '交付', '移轉所有權', '設定抵押權', '侵權行為', '不當得利', '無因管理', '竊盜', '詐欺', '傷害', '教唆', '幫助', '所有', '父母', '配偶', '法定代理人', '繼承人'];
 
   let root, canvas, side, line, lineMsg;
   let d = null; // working copy
   let origJson = '';
   let done = null;
   let sel = null; // { node: id } | { edge: index }
-  let edgeStyle = 'debt';
   const history = []; // quick-input lines, recalled with ↑ ↓
   let histAt = 0;
   let drag = null; // { id, start: {x,y}, off: {x,y} }
@@ -28,6 +27,9 @@
     line = el('input', { id: 'dgm-line', type: 'text', spellcheck: 'false', autocomplete: 'off', placeholder: '甲 買賣 §348 → 乙　（Enter 加入）', oninput: () => setLineError('') });
     line.addEventListener('keydown', onLineKey);
     lineMsg = el('span', { class: 'dgm-msg' });
+    const marks = el('div', { class: 'dgm-seg dgm-marks' }, ...Object.entries(D.STATUSES).map(([k, s]) =>
+      el('button', { class: k, title: `插入 ${s.mark}（${s.name}）`, onclick: () => insertMark(s.mark) }, s.mark)));
+    marks.addEventListener('mousedown', (e) => e.preventDefault()); // keep the text cursor where it is
     canvas = el('div', { id: 'dgm-canvas' });
     side = el('aside', { id: 'dgm-side' });
     root = el('div', { id: 'dgm', hidden: '' },
@@ -39,7 +41,7 @@
           el('span', { class: 'spacer' }),
           el('button', { class: 'btn btn-secondary', onclick: () => close(false) }, '取消'),
           el('button', { class: 'btn primary', onclick: () => close(true) }, '完成')),
-        el('div', { id: 'dgm-quick' }, line, lineMsg),
+        el('div', { id: 'dgm-quick' }, line, marks, lineMsg),
         el('div', { id: 'dgm-body' }, canvas, side),
         el('div', { id: 'dgm-foot' },
           el('span', {}, '雙擊空白處 新增當事人'), el('span', {}, '從節點右側圓點拖曳 連線'), el('span', {}, '拖到空白處 新增並連線'), el('span', {}, '⌫ 刪除選取'), el('span', {}, 'esc 完成')),
@@ -82,19 +84,25 @@
     lineMsg.textContent = msg;
   }
 
+  // Types a status mark at the text cursor: in the 要件 field when that is focused, else the line.
+  function insertMark(mark) {
+    if (!document.activeElement.matches('.dgm-note')) line.focus();
+    document.execCommand('insertText', false, mark); // fires input and can be undone with ⌘Z
+  }
+
   function submitLine() {
     const text = line.value.trim();
     if (!text) return;
     const p = D.parseLine(text, LH.state.currentLaw);
     if (p.error) return setLineError(p.error);
     if (p.ref && !LH.getArticle(p.ref)) return setLineError(`找不到 ${LH.U.refLabel(p.ref, null)}`);
-    const i = D.addRelation(d, p);
-    if (i < 0) return setLineError('格子滿了，先刪掉一些節點');
+    const added = D.addRelation(d, p);
+    if (!added) return setLineError('格子滿了，先刪掉一些節點');
     history.push(text);
     histAt = history.length;
     line.value = '';
     setLineError('');
-    select({ edge: i });
+    select({ edge: added[added.length - 1] });
   }
 
   function onLineKey(e) {
@@ -181,7 +189,7 @@
       // dropped on blank space: a new party there, linked
       const to = target ? target.dataset.node : dropNode(e);
       if (to && to !== from) {
-        d.edges.push({ from, to, label: '', ref: '', style: edgeStyle, dir: 'to', line: '', note: '' });
+        d.edges.push({ from, to, label: '', ref: '', style: 'debt', dir: 'to', line: '', status: '', note: '' });
         select({ edge: d.edges.length - 1 });
         focusSide('.dgm-rel');
       } else render();
@@ -297,10 +305,11 @@
         },
       });
       side.append(
-        el('div', { class: 'dgm-title' }, `${name(e.from)} → ${name(e.to)}`),
+        el('div', { class: 'dgm-title' }, `${name(e.from)} ${D.DIRS[e.dir]} ${name(e.to)}`),
         field('法律關係', el('input', { class: 'dgm-rel', type: 'text', list: 'dgm-relations', value: e.label, spellcheck: 'false', placeholder: '買賣、讓與…', oninput: (ev) => { e.label = ev.target.value.trim(); render(); } })),
         field('條號', refInput, refInfo),
-        field('線型', seg(Object.entries(D.STYLES).map(([k, s]) => [k, s.name]), e.style, (k) => { e.style = edgeStyle = k; select(sel); })),
+        field(e.status ? `效力：${D.STATUSES[e.status].name}` : '效力', seg([['', '無'], ...Object.entries(D.STATUSES).map(([k, s]) => [k, s.mark])], e.status, (k) => { e.status = k; select(sel); })),
+        field('線型', seg(Object.entries(D.STYLES).map(([k, s]) => [k, s.name]), e.style, (k) => { e.style = k; e.dir = D.STYLES[k].dir || e.dir; select(sel); })),
         field('方向', seg([['to', '→ 單向'], ['none', '— 無箭頭'], ['meet', '→← 合意']], e.dir, (k) => { e.dir = k; select(sel); })),
         field('線條', seg([['', '依線型'], ['solid', '實線'], ['dashed', '虛線'], ['dotted', '點線']], e.line, (k) => { e.line = k; select(sel); })),
         field('要件／註記', el('textarea', { class: 'dgm-note', rows: 3, spellcheck: 'false', placeholder: '代理權、意思表示、本人名義\n（一行一項，或用、分隔）', oninput: (ev) => { e.note = ev.target.value.split(/[、，,\n]/).map((x) => x.trim()).filter(Boolean).join('、'); render(); } }, e.note.split('、').join('\n'))),
@@ -313,6 +322,8 @@
         el('ol', { class: 'dgm-help' },
           el('li', {}, '在上方輸入「甲 買賣 §348 → 乙」按 Enter，沒有的節點會自動建立。'),
           el('li', {}, '箭頭：→ 單向、— 無箭頭（契約）、→← 合意；加「虛線」「點線」改線條；「：」後面寫要件，例如「丙 代理 §103 → 乙 ：代理權、意思表示、本人名義」。'),
+          el('li', {}, '一對多用「、」：「乙、丙 價金 → 甲」。所有權、身分關係：「甲 所有 — A地」。'),
+          el('li', {}, '輸入列右邊的 ✔ ✖ ？ △ 點一下就插入，標示這條關係的效力；寫在「：」後面則是標示個別要件。'),
           el('li', {}, '或從節點右側的圓點拖到另一個節點；拖到空白處會新增一個當事人。'),
           el('li', {}, '點選箭頭可以改法律關係、條號與線型；條號在筆記裡點一下就能跳到該條。')),
         el('div', { class: 'dgm-title' }, '線型'),

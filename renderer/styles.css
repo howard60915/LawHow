@@ -328,8 +328,10 @@ button { cursor: pointer; }
 .dg .dg-label-bg { fill: var(--lh-raised); }
 .dg .dg-ref { fill: var(--lh-accent-text); cursor: pointer; }
 .dg .dg-ref:hover { text-decoration: underline; }
-.dg .dg-edge.debt .dg-line, .dg .dg-edge.real .dg-line { stroke: var(--lh-accent-text); }
-.dg .dg-edge.debt .dg-head, .dg .dg-edge.real .dg-head { fill: var(--lh-accent-text); }
+.dg .dg-note-bg { fill: var(--lh-bg); stroke: var(--lh-border-strong); }
+.dg .dg-note { fill: var(--lh-text-2); }
+.dg .dg-edge.debt .dg-line, .dg .dg-edge.real .dg-line, .dg .dg-edge.agency .dg-line { stroke: var(--lh-accent-text); }
+.dg .dg-edge.debt .dg-head, .dg .dg-edge.real .dg-head, .dg .dg-edge.agency .dg-head { fill: var(--lh-accent-text); }
 .dg .dg-dot { fill: var(--lh-border-strong); }
 .lh-diagram .dg .dg-text, .lh-diagram .dg .dg-label { user-select: none; }
 
@@ -338,7 +340,7 @@ button { cursor: pointer; }
 .lh-editor .ql-editor .lh-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .ql-snow.ql-toolbar button.ql-diagram { width: 26px; }
 
-#dgm { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--n900) 40%, transparent); display: grid; place-items: center; padding: 24px; }
+#dgm { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--n900) 40%, transparent); display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px; }
 #dgm-panel { width: min(1100px, 100%); max-height: 100%; background: var(--lh-bg); border: 1px solid var(--lh-border-strong); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; color: var(--lh-text); }
 #dgm-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--lh-border); }
 #dgm-head .kicker { margin-right: 6px; }
@@ -353,6 +355,11 @@ button { cursor: pointer; }
 #dgm-line.bad { border-color: #c0392b; }
 .dgm-msg { font-size: 12px; color: #c0392b; white-space: nowrap; }
 .dgm-msg:empty { display: none; }
+.dgm-marks button { font-size: 15px; padding: 4px 11px; }
+.dgm-marks .valid { color: #2e8b57; }
+.dgm-marks .void { color: #c0392b; }
+.dgm-marks .pending, .dgm-marks .voidable { color: #b7791f; }
+.dgm-marks button:hover { background: var(--lh-accent-tint); }
 #dgm-body { display: flex; min-height: 0; flex: 1; }
 #dgm-canvas { flex: 1; min-width: 0; padding: 8px; overflow: auto; user-select: none; touch-action: none; }
 #dgm-canvas svg { display: block; width: 100%; height: auto; }
@@ -380,6 +387,7 @@ button { cursor: pointer; }
 .dgm-legend .real i { border-top-style: dashed; }
 .dgm-legend .tort i { border-top-color: #c0392b; }
 .dgm-legend .agency i { border-top-style: dotted; }
+.dgm-legend .static i { border-top-color: #8a8a90; }
 .dgm-field textarea { border: 1px solid var(--lh-border-strong); background: transparent; padding: 6px 8px; font-family: var(--font-cjk); font-size: 13px; resize: vertical; color: var(--lh-text); }
 .dgm-field textarea:focus { border-color: var(--lh-accent); }
 #dgm-foot { display: flex; gap: 16px; padding: 6px 14px; border-top: 1px solid var(--lh-border); font-size: 11px; color: var(--lh-muted); }
