@@ -335,9 +335,19 @@ button { cursor: pointer; }
 .dg .dg-dot { fill: var(--lh-border-strong); }
 .lh-diagram .dg .dg-text, .lh-diagram .dg .dg-label { user-select: none; }
 
-.lh-editor .ql-editor .lh-diagram { margin: 8px 0; padding: 8px; border: 1px solid var(--lh-border); background: var(--lh-sunken); cursor: pointer; overflow-x: auto; }
+.lh-editor .ql-editor .lh-diagram { position: relative; margin: 8px 0; padding: 8px; border: 1px solid var(--lh-border); background: var(--lh-sunken); cursor: pointer; overflow-x: auto; }
 .lh-editor .ql-editor .lh-diagram:hover { border-color: var(--lh-accent); }
 .lh-editor .ql-editor .lh-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.dg-tools { position: absolute; top: 6px; right: 6px; display: flex; opacity: 0; background: var(--lh-bg); border: 1px solid var(--lh-border-strong); }
+.lh-diagram:hover .dg-tools, .dg-tools:focus-within { opacity: 1; }
+.dg-tools button { border: 0; background: transparent; color: var(--lh-text-2); font-family: var(--font-cjk); font-size: 12px; line-height: 1.4; padding: 3px 9px; cursor: pointer; }
+.dg-tools button + button { border-left: 1px solid var(--lh-border); }
+.dg-tools button:hover { background: var(--lh-accent-tint); }
+.dg-tip { position: fixed; z-index: 50; padding: 4px 10px; background: var(--lh-text); color: var(--lh-bg); font-family: var(--font-cjk); font-size: 12px; pointer-events: none; }
+.dg-drop { position: fixed; z-index: 50; height: 3px; background: var(--lh-accent); pointer-events: none; }
+body.dg-moving, body.dg-moving * { cursor: grabbing !important; user-select: none; }
+body.dg-moving .lh-diagram:active { opacity: .45; }
+body.dg-moving .dg-tools { opacity: 0 !important; }
 .ql-snow.ql-toolbar button.ql-diagram { width: 26px; }
 
 #dgm { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--n900) 40%, transparent); display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px; }

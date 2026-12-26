@@ -41,8 +41,8 @@
       const d = Diagram.normalize(value);
       node.setAttribute('contenteditable', 'false');
       node.dataset.diagram = JSON.stringify(d);
-      node.innerHTML = Diagram.toSvg(d);
-      node.setAttribute('title', '點一下編輯關係圖');
+      node.innerHTML = Diagram.toSvg(d) + LH.diagramBlock.TOOLS;
+      node.setAttribute('title', '點一下編輯，拖曳可以移動位置');
       return node;
     }
     static value(node) {
@@ -127,6 +127,7 @@
     });
     citeInput.addEventListener('input', () => citeInput.classList.remove('bad'));
     quill.root.addEventListener('focus', () => onFocus && onFocus());
+    LH.diagramBlock.attach(quill);
     // clicking a citation chip (or a § inside a diagram) navigates to that article;
     // clicking anywhere else on a diagram opens its editor
     quill.root.addEventListener('click', (e) => {
