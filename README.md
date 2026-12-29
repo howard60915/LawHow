@@ -53,11 +53,33 @@ npm start
 
 ⌘T 會叫出「切換筆記」面板：列出所有課堂筆記與條文筆記，可打字篩選，↑↓ 選擇、Enter 打開。
 
-快捷鍵：⌘N 新增課堂筆記、⌘3 所有筆記清單、⌘T 切換筆記、⌘S 立即儲存、⌘E／⌘⇧E 匯出、⌘1／⌘2 切換法規、⌥↑／⌥↓ 上下條、⌘D 考試重點、⌘⇧L 加入課堂筆記、⌘⇧Q 引用到筆記。
+**測驗分頁（⌘4）**：頂欄可切換「筆記／測驗」兩個獨立分頁，支援管理多個題組並關聯課堂筆記。
+
+- **題型**：單選題、多選題（會標示正解／誤選／漏選）、是非題、簡答／案例題（顯示參考擬答後自評）。
+- **錯題與重點**：左側提供跨題組的「全部錯題」「星號題」彙整，頂欄「測驗」分頁會顯示目前錯題數徽章。
+- **法條連動**：題幹與解析中的 `§184`、`民 §184`、`刑 §277` 等條號可點擊直接切回「筆記」分頁並跳轉到該條文。
+- **NotebookLM 出題橋接**：點「＋ 出題／匯入題組」可先產生嚴格 JSON 格式的出題 Prompt（可勾選多則課堂筆記帶入條號），貼到 NotebookLM 對話框取得回覆後再貼上匯入（自動處理 ```` ```json ```` 程式碼區塊與字母答案）；也支援手動新增／編輯單題與匯出 `.json`。
+- **App 內開 NotebookLM**：在「出題／匯入題組」與「送來源」視窗右上角提供「App 內開 NotebookLM」（獨立 `persist:notebooklm` session 視窗），若 Google 阻擋內嵌登入可改用「瀏覽器開啟 ↗」。
+
+**送筆記當 NotebookLM 來源（⌘⇧U／頂欄「送來源」）**：
+
+- 支援**多選**課堂筆記與條文筆記，可選擇「合併為單一 `.md`」或「個別存成多個 `.md`」，並可於匯出／上傳前**自訂檔名**。
+- 可勾選包含關聯法條全文（自動去重）、一併帶入條文筆記與匯出日期，並即時顯示預估大小（超過 NotebookLM 1 MB 純文字上限會提示改存檔案上傳）。
+- 提供三種方式：**複製 Markdown**、**儲存 `.md` 檔案…**、**直接上傳到 NotebookLM**（透過官方 Gemini Notebook API `notebook.googleapis.com/v1`，可選擇既有筆記本或直接新建）。
+
+**Google OAuth 2.0 綁定（直接上傳用）**：
+
+- 打開設定（`⌘,`）→「NotebookLM API（OAuth 2.0）」：可直接點「匯入下載的 OAuth JSON…」載入 Google Cloud Console 下載的 Desktop app `client_secret_*.json`，或手動貼上 Client ID／Client Secret／Project ID（選填）。
+- 點「連接 Google」完成瀏覽器授權；憑證與 token 會以 Electron `safeStorage`（macOS Keychain）加密存於本機，不會寫進程式碼或 Git。
+- 頂欄狀態燈、設定視窗狀態條與「送來源」視窗徽章會同步顯示：綠燈「已綁定」、黃燈「待授權」、灰燈「未綁定」。
+- 注意：官方 `v1` API 僅支援個人 Google 帳號；若 GCP 專案維持在 Testing 模式，refresh token 每 7 天會過期一次需重新授權。換到另一台電腦時不用重設 GCP 專案，只需重新匯入同一份 `client_secret_*.json` 並授權一次。
+
+快捷鍵：⌘N 新增課堂筆記、⌘3 所有筆記清單、⌘4 切換測驗分頁、⌘T 切換筆記、⌘S 立即儲存、⌘E／⌘⇧E 匯出、⌘⇧U 送筆記當來源、⌘1／⌘2 切換法規、⌥↑／⌥↓ 上下條、⌘D 考試重點、⌘⇧L 加入課堂筆記、⌘⇧Q 引用到筆記。
 
 ## 資料
 
 筆記存在 `~/Library/Application Support/LawHow/notes.json`（設定面板有「開啟筆記資料夾」）。
+測驗題庫與作答紀錄獨立存在同目錄的 `quizzes.json`；Google OAuth 憑證與 token 以 macOS Keychain 加密存在 `google-auth.bin`（若系統未啟用 Keychain 加密則為 `google-auth.json`）。
 條文簡述在 `data/titles.json`（key 為 `civil:184` 這類 id），可直接編輯後重新打包。
 法規資料由 `npm run parse` 從上層目錄的 `民法.pdf`、`中華民國刑法.pdf`（全國法規資料庫匯出）產生到 `data/`；法條更新時替換 PDF 重新執行即可。
 
@@ -67,7 +89,7 @@ npm start
 
 ```
 npm install     # 安裝相依套件並複製 Quill 到 renderer/vendor
-npm test        # 解析器、Markdown 轉換、引用偵測、標題覆蓋率測試
+npm test        # 解析器、Markdown 轉換、引用偵測、標題覆蓋率、測驗匯入／批改、OAuth 憑證解析測試
 npm run dist    # Apple Silicon：產生 dist/mac-arm64/LawHow.app、.dmg、.zip（ad-hoc 簽章）
 npm run dist:x64  # Intel Mac 版本
 ```

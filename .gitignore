@@ -3,3 +3,6 @@ dist/
 renderer/vendor/
 .DS_Store
 .env
+client_secret*.json
+google-auth.bin
+google-auth.json

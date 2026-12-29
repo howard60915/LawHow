@@ -254,6 +254,7 @@
       menu.hidden = true;
       const act = b.dataset.act;
       if (act === 'link') linkCurrent();
+      else if (act === 'sourceExport') LH.sourceExport.open({ preselectCurrentClass: true });
       else if (act === 'exportHtml') exportCurrent('html');
       else if (act === 'exportMd') exportCurrent('md');
       else if (act === 'delete') deleteCurrent();

@@ -3,11 +3,15 @@ const path = require('path');
 const fs = require('fs');
 const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron');
 const { Store } = require('./store');
+const { QuizStore } = require('./quiz-store');
+const { NotebookClient } = require('./notebook-client');
 const ipc = require('./ipc');
 const menu = require('./menu');
 
 let win = null;
 let store = null;
+let quizStore = null;
+let notebookClient = null;
 let flushed = false;
 
 function createWindow() {
@@ -59,7 +63,9 @@ if (process.env.LAWHOW_DATA_DIR) app.setPath('userData', process.env.LAWHOW_DATA
 
 app.whenReady().then(() => {
   store = new Store();
-  ipc.register(store, () => win);
+  quizStore = new QuizStore();
+  notebookClient = new NotebookClient();
+  ipc.register(store, quizStore, notebookClient, () => win);
   menu.build((action) => win && win.webContents.send('menu:action', action));
   ipcMain.on('app:flushed', () => {
     flushed = true;

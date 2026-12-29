@@ -11,12 +11,23 @@
 <div id="app">
   <header id="topbar">
     <div id="brand">LawHow</div>
+    <nav id="view-tabs" aria-label="主分頁">
+      <button type="button" data-view="notes" class="active">筆記</button>
+      <button type="button" data-view="quiz">測驗<span id="quiz-tab-badge" class="tab-badge" hidden></span></button>
+    </nav>
     <div id="search-box">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
       <input id="global-search" type="text" placeholder="搜尋法條、筆記…" autocomplete="off" spellcheck="false">
       <span class="kbd">⌘K</span>
       <div id="search-results" hidden></div>
     </div>
+    <button id="nlm-status-pill" class="nlm-pill is-unconfigured" type="button" title="點擊查看 NotebookLM 綁定狀態">
+      <i class="nlm-dot"></i><span id="nlm-pill-text">未綁定</span>
+    </button>
+    <button id="btn-source-export" class="tb-btn tb-text-btn" title="送筆記當 NotebookLM 來源（⌘⇧U）">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+      <span>送來源</span>
+    </button>
     <button id="btn-export" class="tb-btn" title="匯出課堂筆記（HTML）">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     </button>
@@ -36,6 +47,23 @@
     <div id="theme-hint" class="hint"></div>
     <div class="kicker" style="margin-top:6px">資料</div>
     <button id="btn-open-data" class="btn btn-secondary">開啟筆記資料夾</button>
+    <div class="kicker" style="margin-top:8px">NotebookLM API（OAuth 2.0）</div>
+    <div id="nlm-auth-status" class="nlm-status-bar is-unconfigured"><i class="nlm-dot"></i><span id="nlm-auth-status-text">讀取狀態中…</span></div>
+    <button id="btn-nlm-import-json" class="btn btn-secondary" type="button">匯入下載的 OAuth JSON…</button>
+    <div class="nlm-cfg-fields">
+      <input id="nlm-client-id" type="text" placeholder="Client ID（xxx.apps.googleusercontent.com）" spellcheck="false" autocomplete="off">
+      <input id="nlm-client-secret" type="password" placeholder="Client Secret（留白則保留舊值）" spellcheck="false" autocomplete="off">
+      <input id="nlm-project-id" type="text" placeholder="Project ID（選填，quota 歸屬用）" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="nlm-auth-btns">
+      <button id="btn-nlm-save" class="btn" type="button">儲存設定</button>
+      <button id="btn-nlm-connect" class="btn primary" type="button">連接 Google</button>
+    </div>
+    <div class="nlm-auth-btns">
+      <button id="btn-nlm-disconnect" class="btn btn-secondary" type="button" hidden>中斷連線</button>
+      <button id="btn-nlm-clear" class="btn btn-secondary danger" type="button" hidden>清除憑證</button>
+    </div>
+    <div id="nlm-auth-msg" class="hint"></div>
   </div>
 
   <main id="main">
@@ -122,6 +150,7 @@
           <button id="cnote-menu-btn" class="mini" title="更多">⋯</button>
           <div id="cnote-menu" hidden>
             <button data-act="link">加入目前條文</button>
+            <button data-act="sourceExport">送筆記當來源（可多選）…</button>
             <button data-act="exportHtml">匯出 HTML…</button>
             <button data-act="exportMd">匯出 Markdown…</button>
             <button data-act="delete" class="danger">刪除這則筆記</button>
@@ -138,6 +167,254 @@
     </section>
   </main>
 
+  <section id="quiz-view" hidden>
+    <aside id="quiz-side" class="panel">
+      <div class="qz-side-actions">
+        <button id="qz-open-import" class="btn primary" type="button">＋ 出題／匯入題組</button>
+        <div class="qz-smart-row">
+          <button id="qz-smart-wrong" class="btn btn-secondary" type="button">↻ 全部錯題</button>
+          <button id="qz-smart-star" class="btn btn-secondary" type="button">★ 星號題</button>
+        </div>
+      </div>
+      <div class="qz-search-wrap">
+        <input id="qz-set-search" type="text" placeholder="篩選題組、來源、筆記…" spellcheck="false">
+      </div>
+      <div id="qz-set-list"></div>
+    </aside>
+    <div id="quiz-main" class="panel">
+      <div id="qz-content"></div>
+    </div>
+  </section>
+
+  <!-- NotebookLM prompt builder + forgiving JSON importer -->
+  <div id="qz-import-modal" class="lh-modal" hidden>
+    <div class="lh-modal-panel qz-import-panel">
+      <div class="lh-modal-head">
+        <span class="kicker accent">NOTEBOOKLM 出題橋接</span>
+        <div class="dgm-seg" id="qz-imp-tabs">
+          <button type="button" data-tab="prompt" class="active">1. 產生出題 Prompt</button>
+          <button type="button" data-tab="import">2. 貼上匯入題目</button>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-secondary" id="qz-imp-open-app">App 內開 NotebookLM</button>
+        <button type="button" class="btn btn-secondary" id="qz-imp-open-nlm">瀏覽器開啟 ↗</button>
+        <button type="button" class="mini" id="qz-imp-close" title="關閉">×</button>
+      </div>
+      <div id="qz-imp-tab-prompt" class="lh-modal-body qz-imp-grid">
+        <div class="qz-form-col">
+          <label class="dgm-field"><span>題組名稱</span><input id="qz-p-title" type="text" placeholder="例如：第 6 週 侵權行為測驗"></label>
+          <div class="qz-count-grid">
+            <label class="dgm-field"><span>單選題</span><input id="qz-p-single" type="number" min="0" max="50" value="4"></label>
+            <label class="dgm-field"><span>多選題</span><input id="qz-p-multiple" type="number" min="0" max="50" value="3"></label>
+            <label class="dgm-field"><span>是非題</span><input id="qz-p-tf" type="number" min="0" max="50" value="2"></label>
+            <label class="dgm-field"><span>簡答／案例</span><input id="qz-p-short" type="number" min="0" max="30" value="1"></label>
+          </div>
+          <label class="dgm-field"><span>難度</span>
+            <select id="qz-p-diff">
+              <option value="mixed" selected>混合（建議）</option>
+              <option value="easy">基礎</option>
+              <option value="medium">中等</option>
+              <option value="hard">進階（國考／期中難度）</option>
+            </select>
+          </label>
+          <label class="dgm-field"><span>聚焦法條／範圍（選填）</span><input id="qz-p-focus" type="text" placeholder="例如：民 §184、§185、不當得利"></label>
+          <div class="qz-note-pick-wrap">
+            <div class="kicker">帶入課堂筆記條號（可多選）</div>
+            <div id="qz-p-notes" class="qz-checklist compact"></div>
+          </div>
+          <label class="dgm-field"><span>額外要求（選填）</span><textarea id="qz-p-extra" rows="2" placeholder="例如：多選題要考容易混淆的要件；簡答題用三段論法"></textarea></label>
+        </div>
+        <div class="qz-preview-col">
+          <div class="qz-preview-head">
+            <span class="kicker">PROMPT 預覽</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn primary" id="qz-p-copy">複製 Prompt</button>
+            <button type="button" class="btn" id="qz-p-next">下一步：去匯入 →</button>
+          </div>
+          <textarea id="qz-p-output" class="qz-code-area" readonly></textarea>
+          <div id="qz-p-msg" class="hint"></div>
+        </div>
+      </div>
+      <div id="qz-imp-tab-import" class="lh-modal-body qz-imp-grid" hidden>
+        <div class="qz-form-col">
+          <label class="dgm-field"><span>匯入位置</span>
+            <select id="qz-i-target">
+              <option value="__new__">建立新題組</option>
+            </select>
+          </label>
+          <label class="dgm-field" id="qz-i-title-wrap"><span>題組名稱</span><input id="qz-i-title" type="text" placeholder="留白則自動使用 JSON 內的 title"></label>
+          <label class="dgm-field" id="qz-i-source-wrap"><span>來源標籤（如 NotebookLM 筆記本名稱）</span><input id="qz-i-source" type="text" value="NotebookLM"></label>
+          <div class="qz-note-pick-wrap" id="qz-i-notes-wrap">
+            <div class="kicker">關聯課堂筆記（可多選）</div>
+            <div id="qz-i-notes" class="qz-checklist compact"></div>
+          </div>
+          <div class="qz-import-parse-box">
+            <div id="qz-i-summary" class="hint">貼上 NotebookLM 回傳的 JSON 後會自動解析與檢查格式。</div>
+            <div id="qz-i-warnings" class="qz-warn-list"></div>
+          </div>
+        </div>
+        <div class="qz-preview-col">
+          <div class="qz-preview-head">
+            <span class="kicker">貼上 JSON 或載入檔案</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn" id="qz-i-load-file">載入檔案…</button>
+            <button type="button" class="btn" id="qz-i-paste">貼上剪貼簿</button>
+          </div>
+          <textarea id="qz-i-raw" class="qz-code-area" placeholder="直接貼上 NotebookLM 回覆的內容（含 ```json ... ``` 程式碼區塊也沒關係）…"></textarea>
+          <div class="lh-modal-foot-inline">
+            <span id="qz-i-error" class="dgm-msg"></span>
+            <span class="spacer"></span>
+            <button type="button" class="btn primary" id="qz-i-submit" disabled>確認匯入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual question editor modal -->
+  <div id="qz-edit-modal" class="lh-modal" hidden>
+    <div class="lh-modal-panel qz-edit-panel">
+      <div class="lh-modal-head">
+        <span class="kicker accent" id="qz-ed-heading">新增題目</span>
+        <span class="spacer"></span>
+        <button type="button" class="mini" id="qz-ed-close" title="關閉">×</button>
+      </div>
+      <div class="lh-modal-body qz-edit-body">
+        <div class="qz-edit-row">
+          <label class="dgm-field"><span>題型</span>
+            <select id="qz-ed-type">
+              <option value="single">單選題</option>
+              <option value="multiple">多選題</option>
+              <option value="tf">是非題</option>
+              <option value="short">簡答／案例題</option>
+            </select>
+          </label>
+          <label class="dgm-field"><span>難度</span>
+            <select id="qz-ed-diff">
+              <option value="easy">基礎</option>
+              <option value="medium" selected>中等</option>
+              <option value="hard">進階</option>
+            </select>
+          </label>
+          <label class="dgm-field flex-1"><span>關聯條號（逗號分隔，如 民 §184, 刑 §277）</span>
+            <input id="qz-ed-refs" type="text" placeholder="民 §184, 民 §185">
+          </label>
+        </div>
+        <label class="dgm-field"><span>題幹</span><textarea id="qz-ed-stem" rows="3" placeholder="輸入題目敘述…"></textarea></label>
+        <div id="qz-ed-opts-wrap" class="dgm-field">
+          <div class="qz-preview-head">
+            <span id="qz-ed-opts-label">選項（勾選正確答案）</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" id="qz-ed-add-opt">＋ 新增選項</button>
+          </div>
+          <div id="qz-ed-opts"></div>
+        </div>
+        <div id="qz-ed-tf-wrap" class="dgm-field" hidden>
+          <span>正確答案</span>
+          <div class="dgm-seg" id="qz-ed-tf-seg">
+            <button type="button" data-tf="true" class="active">○ 正確</button>
+            <button type="button" data-tf="false">× 錯誤</button>
+          </div>
+        </div>
+        <label id="qz-ed-short-wrap" class="dgm-field" hidden><span>參考答案／擬答</span><textarea id="qz-ed-short-ans" rows="4" placeholder="輸入參考答案或作答架構…"></textarea></label>
+        <label class="dgm-field"><span>解析（支援 §184、刑 §277 自動連結）</span><textarea id="qz-ed-exp" rows="3" placeholder="說明正解理由與相關法條…"></textarea></label>
+      </div>
+      <div class="lh-modal-foot">
+        <span id="qz-ed-err" class="dgm-msg"></span>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="qz-ed-cancel">取消</button>
+        <button type="button" class="btn primary" id="qz-ed-save">儲存題目</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-note NotebookLM source export modal -->
+  <div id="source-export-modal" class="lh-modal" hidden>
+    <div class="lh-modal-panel src-exp-panel">
+      <div class="lh-modal-head">
+        <span class="kicker accent">送筆記當 NotebookLM 來源（支援多選）</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-secondary" id="src-open-app">App 內開 NotebookLM</button>
+        <button type="button" class="btn btn-secondary" id="src-open-nlm">瀏覽器開啟 ↗</button>
+        <button type="button" class="mini" id="src-close" title="關閉">×</button>
+      </div>
+      <div class="lh-modal-body src-exp-grid">
+        <div class="src-pick-col">
+          <div class="src-pick-head">
+            <div class="dgm-seg" id="src-tabs">
+              <button type="button" data-tab="class" class="active">課堂筆記</button>
+              <button type="button" data-tab="article">條文筆記</button>
+            </div>
+            <input id="src-search" type="text" placeholder="搜尋筆記…" spellcheck="false">
+          </div>
+          <div class="src-pick-tools">
+            <span id="src-sel-count" class="status">已選 0 則</span>
+            <span class="spacer"></span>
+            <button type="button" class="link-btn" id="src-sel-all">全選篩選結果</button>
+            <button type="button" class="link-btn" id="src-sel-clear">清除</button>
+          </div>
+          <div id="src-note-list" class="qz-checklist"></div>
+        </div>
+        <div class="src-opt-col">
+          <div class="dgm-field">
+            <span>輸出方式</span>
+            <div class="dgm-seg" id="src-mode-seg">
+              <button type="button" data-mode="single" class="active">合併為單一 .md</button>
+              <button type="button" data-mode="separate">個別存成多個 .md</button>
+            </div>
+          </div>
+          <label class="dgm-field" id="src-merged-name-wrap">
+            <span>上傳檔名（可自訂，儲存前可改）</span>
+            <div class="src-name-row">
+              <input id="src-filename" type="text" placeholder="例如：民法總則 W1-W6 筆記彙整">
+              <span class="src-ext">.md</span>
+            </div>
+          </label>
+          <div class="dgm-field" id="src-merged-title-wrap">
+            <span>文件主標題（選填，留白跟隨檔名）</span>
+            <input id="src-title" type="text" placeholder="例如：民法期中總複習">
+          </div>
+          <div id="src-separate-names-wrap" class="dgm-field" hidden>
+            <span>個別上傳檔名（每則筆記皆可自訂）</span>
+            <div id="src-separate-names" class="src-sep-list"></div>
+          </div>
+          <div class="src-checks">
+            <label><input type="checkbox" id="src-inc-law" checked> 包含關聯法條全文（自動去重）</label>
+            <label><input type="checkbox" id="src-inc-anote"> 一併帶入這些法條的條文筆記</label>
+            <label><input type="checkbox" id="src-inc-date" checked> 在開頭標註匯出日期</label>
+          </div>
+          <div class="dgm-field">
+            <div class="qz-preview-head">
+              <span>直接上傳目標 NotebookLM 筆記本</span>
+              <span id="src-nb-badge" class="nlm-pill is-unconfigured"><i class="nlm-dot"></i><span>未綁定</span></span>
+              <span class="spacer"></span>
+              <button type="button" class="link-btn" id="src-nb-settings">OAuth 設定</button>
+              <button type="button" class="link-btn" id="src-nb-refresh">重新整理</button>
+            </div>
+            <div class="src-nb-row">
+              <select id="src-nb-select"><option value="">尚未連接 Google 帳號</option></select>
+              <button type="button" class="btn btn-secondary" id="src-nb-new" title="新建筆記本">＋ 新建</button>
+            </div>
+            <div id="src-nb-new-row" class="src-nb-row" hidden>
+              <input id="src-nb-new-name" type="text" placeholder="輸入新筆記本名稱，例如：民法總則">
+              <button type="button" class="btn primary" id="src-nb-new-create">建立</button>
+              <button type="button" class="btn btn-secondary" id="src-nb-new-cancel">取消</button>
+            </div>
+          </div>
+          <div class="src-meta-box">
+            <div id="src-size-info" class="status">請先勾選要匯出的筆記</div>
+            <div id="src-feedback" class="hint"></div>
+          </div>
+          <div class="src-actions">
+            <button type="button" class="btn" id="src-copy-btn">複製 Markdown</button>
+            <button type="button" class="btn" id="src-save-btn">儲存 .md 檔案…</button>
+            <button type="button" class="btn primary" id="src-upload-btn">直接上傳到 NotebookLM</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="nswitch" hidden>
     <div id="nswitch-panel">
       <div id="nswitch-head"><input id="nswitch-input" type="text" placeholder="篩選筆記…" spellcheck="false"><span id="nswitch-count" class="status"></span></div>
@@ -149,6 +426,7 @@
 
 <script src="../src/shared/law-utils.js"></script>
 <script src="../src/shared/diagram.js"></script>
+<script src="../src/shared/quiz-utils.js"></script>
 <script src="vendor/quill.js"></script>
 <script src="js/state.js"></script>
 <script src="js/diagram-block.js"></script>
@@ -159,6 +437,8 @@
 <script src="js/diagram.js"></script>
 <script src="js/notes.js"></script>
 <script src="js/notelist.js"></script>
+<script src="js/quiz.js"></script>
+<script src="js/source-export.js"></script>
 <script src="js/panes.js"></script>
 <script src="js/app.js"></script>
 </body>

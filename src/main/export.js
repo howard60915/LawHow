@@ -70,7 +70,95 @@ function buildMarkdown(note, articles, laws) {
 }
 
 function safeName(s) {
-  return (s || '未命名筆記').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
+  return (s || '未命名筆記').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '未命名筆記';
 }
 
-module.exports = { buildHtml, buildMarkdown, safeName };
+function ensureMdName(s, fallback) {
+  let base = String(s || '').trim();
+  if (base.toLowerCase().endsWith('.md')) base = base.slice(0, -3);
+  return `${safeName(base || fallback)}.md`;
+}
+
+function buildArticleNoteMd(article, articleNote, lawName) {
+  const lines = [`### ${lawName} ${U.fullLabel(article.key)}`, `_${article.path.join(' › ')}_`, ''];
+  for (const p of article.paragraphs) {
+    lines.push(article.paragraphs.length > 1 ? `${p.no}. ${p.text}` : p.text);
+    for (const it of p.items) lines.push(`    - ${it.no}、${it.text}`);
+  }
+  if (articleNote && articleNote.delta) {
+    lines.push('', '#### 條文筆記', '', deltaToMarkdown(articleNote.delta).trimEnd());
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+// Build one combined Markdown source document from multiple class notes and/or article notes.
+function buildBundleMarkdown({ title, classNotes = [], articleNotes = [], getArticle, laws, includeLinkedArticles = true, includeLinkedArticleNotes = false, articleNoteMap = {}, includeDate = true }) {
+  const parts = [`# ${title || 'LawHow 筆記彙整'}`, ''];
+  const meta = [];
+  if (includeDate) meta.push(`匯出日期：${new Date().toISOString().slice(0, 10)}`);
+  meta.push(`課堂筆記 ${classNotes.length} 則`);
+  if (articleNotes.length) meta.push(`條文筆記 ${articleNotes.length} 條`);
+  parts.push(`_${meta.join(' · ')}_`, '');
+
+  if (classNotes.length) {
+    parts.push('## 目錄', '');
+    classNotes.forEach((n, i) => {
+      const label = [n.week, n.title || '未命名筆記'].filter(Boolean).join(' · ');
+      parts.push(`${i + 1}. 課堂筆記：${label}`);
+    });
+    if (articleNotes.length) {
+      articleNotes.forEach((id, i) => {
+        const a = getArticle(id);
+        if (a) parts.push(`${classNotes.length + i + 1}. 條文筆記：${laws[a.law].name} ${U.fullLabel(a.key)}`);
+      });
+    }
+    parts.push('');
+  }
+
+  const emittedArticles = new Set();
+  const emittedWithNote = new Set();
+
+  if (classNotes.length) {
+    for (const n of classNotes) {
+      const label = [n.week, n.title || '未命名筆記'].filter(Boolean).join(' · ');
+      parts.push('---', '', `## ${label}`, '');
+      parts.push(deltaToMarkdown(n.delta).trimEnd(), '');
+      if (includeLinkedArticles && Array.isArray(n.articleIds) && n.articleIds.length) {
+        const arts = n.articleIds.map(getArticle).filter(Boolean);
+        const fresh = arts.filter((a) => !emittedArticles.has(a.id));
+        if (fresh.length) {
+          parts.push('### 相關條文參考', '');
+          for (const a of fresh) {
+            emittedArticles.add(a.id);
+            const aNote = includeLinkedArticleNotes ? articleNoteMap[a.id] : null;
+            if (aNote && aNote.delta) emittedWithNote.add(a.id);
+            parts.push(buildArticleNoteMd(a, aNote, laws[a.law].name));
+          }
+        }
+      }
+    }
+  }
+
+  if (articleNotes.length) {
+    const pending = articleNotes.filter((id) => {
+      const a = getArticle(id);
+      if (!a) return false;
+      if (emittedWithNote.has(id)) return false;
+      if (emittedArticles.has(id) && !(articleNoteMap[id] && articleNoteMap[id].delta)) return false;
+      return true;
+    });
+    if (pending.length) {
+      parts.push('---', '', '## 條文筆記', '');
+      for (const id of pending) {
+        const a = getArticle(id);
+        emittedArticles.add(id);
+        parts.push(buildArticleNoteMd(a, articleNoteMap[id], laws[a.law].name));
+      }
+    }
+  }
+
+  return parts.join('\n').trimEnd() + '\n';
+}
+
+module.exports = { buildHtml, buildMarkdown, buildBundleMarkdown, buildArticleNoteMd, safeName, ensureMdName };
