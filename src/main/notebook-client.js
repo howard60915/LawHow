@@ -37,8 +37,22 @@ class NotebookClient {
     fs.mkdirSync(this.dir, { recursive: true });
     this.file = path.join(this.dir, 'google-auth.bin');
     this.plainFile = path.join(this.dir, 'google-auth.json');
-    this.state = this.load();
+    this.cached = null;
     this.pendingServer = null;
+  }
+
+  // Credentials are decrypted on first real use, never at launch: after an app update macOS asks
+  // for the Keychain password on that first read, and note-taking must not trigger it.
+  get state() {
+    if (!this.cached) this.cached = this.load();
+    return this.cached;
+  }
+  set state(s) {
+    this.cached = s;
+  }
+  // Saved credentials exist but have not been read yet.
+  get locked() {
+    return !this.cached && fs.existsSync(this.file);
   }
 
   encryptionAvailable() {
@@ -50,17 +64,20 @@ class NotebookClient {
   }
 
   load() {
-    try {
-      if (fs.existsSync(this.file) && this.encryptionAvailable()) {
-        const buf = fs.readFileSync(this.file);
-        const text = safeStorage.decryptString(buf);
-        return JSON.parse(text);
+    if (fs.existsSync(this.file)) {
+      // Throw instead of returning {}: a denied prompt must not let save() replace good credentials.
+      try {
+        return JSON.parse(safeStorage.decryptString(fs.readFileSync(this.file)));
+      } catch (_) {
+        throw new Error('無法讀取已儲存的 Google 登入資料（可能是鑰匙圈未授權）。請重新開啟 LawHow 再試，或到設定清除後重新匯入。');
       }
+    }
+    try {
       if (fs.existsSync(this.plainFile)) {
         return JSON.parse(fs.readFileSync(this.plainFile, 'utf8'));
       }
     } catch (_) {
-      // ignore corrupt or undecryptable auth state
+      // ignore corrupt auth state
     }
     return {};
   }
@@ -76,7 +93,11 @@ class NotebookClient {
     }
   }
 
+  // Must not touch the Keychain: the top bar calls this at launch.
   status() {
+    if (this.locked) {
+      return { configured: true, connected: true, locked: true, hasRefreshToken: false, clientIdHint: '', projectId: '', expiresAt: null, encryptionAvailable: true };
+    }
     const s = this.state || {};
     const cid = s.clientId || '';
     const clientIdHint = cid ? (cid.length > 24 ? cid.slice(0, 14) + '…' + cid.slice(-10) : cid) : '';
@@ -88,7 +109,7 @@ class NotebookClient {
       clientIdHint,
       projectId: s.projectId || '',
       expiresAt: s.expiresAt || null,
-      encryptionAvailable: this.encryptionAvailable(),
+      encryptionAvailable: fs.existsSync(this.file),
     };
   }
 
@@ -97,12 +118,13 @@ class NotebookClient {
     const csec = String(clientSecret || '').trim();
     const pid = String(projectId || '').trim();
     if (!cid) throw new Error('請輸入 Client ID');
+    const wasLocked = this.locked; // the form could not show the saved project id
     const changedCreds = cid !== this.state.clientId || (csec && csec !== this.state.clientSecret);
     if (!csec && !this.state.clientSecret) throw new Error('請輸入 Client Secret');
 
     this.state.clientId = cid;
     if (csec) this.state.clientSecret = csec;
-    this.state.projectId = pid;
+    if (pid || !wasLocked) this.state.projectId = pid;
     if (changedCreds) {
       delete this.state.accessToken;
       delete this.state.refreshToken;

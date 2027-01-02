@@ -70,7 +70,7 @@ npm start
 **Google OAuth 2.0 綁定（直接上傳用）**：
 
 - 打開設定（`⌘,`）→「NotebookLM API（OAuth 2.0）」：可直接點「匯入下載的 OAuth JSON…」載入 Google Cloud Console 下載的 Desktop app `client_secret_*.json`，或手動貼上 Client ID／Client Secret／Project ID（選填）。
-- 點「連接 Google」完成瀏覽器授權；憑證與 token 會以 Electron `safeStorage`（macOS Keychain）加密存於本機，不會寫進程式碼或 Git。
+- 點「連接 Google」完成瀏覽器授權；憑證與 token 會以 Electron `safeStorage`（macOS Keychain）加密存於本機，不會寫進程式碼或 Git。只有真正用到 NotebookLM 時才讀取 Keychain，所以換新版後開 app 寫筆記不會要求密碼，第一次用 NotebookLM 時才會問一次。
 - 頂欄狀態燈、設定視窗狀態條與「送來源」視窗徽章會同步顯示：綠燈「已綁定」、黃燈「待授權」、灰燈「未綁定」。
 - 注意：官方 `v1` API 僅支援個人 Google 帳號；若 GCP 專案維持在 Testing 模式，refresh token 每 7 天會過期一次需重新授權。換到另一台電腦時不用重設 GCP 專案，只需重新匯入同一份 `client_secret_*.json` 並授權一次。
 

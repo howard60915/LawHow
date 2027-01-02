@@ -72,7 +72,7 @@
     if (st && st.connected) {
       el.classList.add('is-connected');
       if (textEl) textEl.textContent = '已綁定';
-      el.title = `NotebookLM 已綁定 Google 帳號（${st.clientIdHint}）${st.encryptionAvailable ? ' · Keychain 加密' : ''}`;
+      el.title = st.locked ? '已存有 Google 登入資料，使用 NotebookLM 時才會讀取' : `NotebookLM 已綁定 Google 帳號（${st.clientIdHint}）${st.encryptionAvailable ? ' · Keychain 加密' : ''}`;
     } else if (st && st.configured) {
       el.classList.add('is-pending');
       if (textEl) textEl.textContent = '待授權';
@@ -110,7 +110,7 @@
     statusBar.classList.remove('is-connected', 'is-pending', 'is-unconfigured');
     if (st.connected) {
       statusBar.classList.add('is-connected');
-      statusText.textContent = `已綁定 Google 帳號（${st.clientIdHint}）` + (st.encryptionAvailable ? ' · Keychain 加密儲存' : ' · 本機未啟用加密');
+      statusText.textContent = st.locked ? '已存有 Google 登入資料（Keychain 加密），使用 NotebookLM 時才會讀取' : `已綁定 Google 帳號（${st.clientIdHint}）` + (st.encryptionAvailable ? ' · Keychain 加密儲存' : ' · 本機未啟用加密');
       btnConn.textContent = '重新授權';
       btnDisc.hidden = false;
       btnClear.hidden = false;
@@ -171,7 +171,8 @@
       }
     });
     document.getElementById('btn-nlm-disconnect').addEventListener('click', async () => {
-      await LH.api.notebook.disconnect();
+      const r = await LH.api.notebook.disconnect();
+      if (!r.ok) return setNlmMsg(r.error, 'err');
       await refreshNotebookAuthUi('已中斷 Google 帳號連線（保留 OAuth 憑證設定）。', 'info');
     });
     document.getElementById('btn-nlm-clear').addEventListener('click', async () => {

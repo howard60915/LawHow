@@ -265,7 +265,13 @@ function register(store, quizStore, notebookClient, getWin) {
     notebookClient.cancelPendingAuth();
     return { ok: true };
   });
-  ipcMain.handle('notebook:disconnect', () => ({ ok: true, status: notebookClient.disconnect() }));
+  ipcMain.handle('notebook:disconnect', () => {
+    try {
+      return { ok: true, status: notebookClient.disconnect() };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
   ipcMain.handle('notebook:clearConfig', () => ({ ok: true, status: notebookClient.clearConfig() }));
   ipcMain.handle('notebook:list', async () => {
     try {

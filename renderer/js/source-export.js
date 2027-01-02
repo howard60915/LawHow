@@ -203,6 +203,7 @@
     document.getElementById('src-nb-new').disabled = false;
     sel.innerHTML = '<option value="">載入筆記本清單中…</option>';
     const r = await LH.api.notebook.list();
+    if (st.locked && LH.app.refreshNotebookAuthUi) await LH.app.refreshNotebookAuthUi(); // credentials were just read: show the real state
     if (!r.ok) {
       sel.innerHTML = '<option value="">無法讀取筆記本清單</option>';
       fb.textContent = r.error || '讀取筆記本失敗';
