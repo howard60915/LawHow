@@ -28,7 +28,8 @@
     if (['tf', 'true_false', 'true-false', 'truefalse', 'boolean', 'bool', '是非', '是非題', '判斷', '判斷題'].includes(s)) return 'tf';
     if (['short', 'short_answer', 'short-answer', 'essay', 'case', 'open', '簡答', '簡答題', '申論', '申論題', '案例', '案例題', '問答', '問答題'].includes(s)) return 'short';
     // Fallback heuristic from item shape
-    if (item && Array.isArray(item.answer)) return 'multiple';
+    if (item && typeof item.multi === 'boolean') return item.multi ? 'multiple' : 'single'; // Google Forms export
+    if (item && Array.isArray(item.answer)) return item.answer.length > 1 ? 'multiple' : 'single';
     if (item && typeof item.answer === 'boolean') return 'tf';
     if (item && Array.isArray(item.options) && item.options.length >= 2) return 'single';
     return 'short';
@@ -70,7 +71,7 @@
     return null;
   }
 
-  function parseRefToken(token, defaultLaw = 'civil') {
+  function parseRefToken(token, defaultLaw = null) {
     const s = String(token || '').trim();
     if (!s) return null;
     if (/^(civil|criminal):\d+(-\d+)?$/.test(s)) return s;
@@ -78,8 +79,11 @@
     return parsed || null;
   }
 
-  // Extract inline article refs such as §184, 民 §184, 刑 §277, 民法第184條, 刑法277條之1.
-  function extractInlineRefs(text, defaultLaw = 'civil') {
+  // Extract inline article refs such as 民 §184, 刑 §277, 民法第184條, 《刑法》第 277 條之 1.
+  // A number without its law (§184, 第88條 as in 刑事訴訟法第88條) is only used when the caller names a
+  // defaultLaw, or when it continues a list: 民法第184條、第185條.
+  const LAW_OF = { 民法: 'civil', 民: 'civil', 刑法: 'criminal', 刑: 'criminal' };
+  function extractInlineRefs(text, defaultLaw = null) {
     const s = String(text || '');
     if (!s || !LawUtils) return [];
     const out = [];
@@ -90,19 +94,24 @@
         out.push(id);
       }
     };
+    let prev = { law: null, end: 0 };
+    const lawAt = (m) => {
+      const listed = prev.law && /^(?:第\s*[\d一二三四五六七八九十]+\s*[項款])*\s*[、,，及與和或至]\s*$/.test(s.slice(prev.end, m.index));
+      const law = LAW_OF[m[1]] || (listed ? prev.law : defaultLaw);
+      prev = { law, end: m.index + m[0].length };
+      return law;
+    };
     const reSym = /(民法|刑法|民|刑)?\s*§\s*(\d+(?:-\d+)?)/g;
     let m;
     while ((m = reSym.exec(s))) {
-      let law = defaultLaw;
-      if (m[1] === '民法' || m[1] === '民') law = 'civil';
-      else if (m[1] === '刑法' || m[1] === '刑') law = 'criminal';
-      push(`${law}:${m[2]}`);
+      const law = lawAt(m);
+      if (law) push(`${law}:${m[2]}`);
     }
-    const reCn = /(民法|刑法)?\s*第\s*(\d+|[一二三四五六七八九十百千零〇]+)\s*條(?:\s*之\s*(\d+|[一二三四五六七八九十]+))?/g;
+    prev = { law: null, end: 0 };
+    const reCn = /(?:(民法|刑法)》?)?\s*第\s*(\d+|[一二三四五六七八九十百千零〇]+)\s*條(?:\s*之\s*(\d+|[一二三四五六七八九十]+))?/g;
     while ((m = reCn.exec(s))) {
-      let law = defaultLaw;
-      if (m[1] === '民法') law = 'civil';
-      else if (m[1] === '刑法') law = 'criminal';
+      const law = lawAt(m);
+      if (!law) continue;
       const n = /^\d+$/.test(m[2]) ? Number(m[2]) : LawUtils.cnToInt(m[2]);
       if (!n || Number.isNaN(n)) continue;
       const sub = m[3] ? (/^\d+$/.test(m[3]) ? Number(m[3]) : LawUtils.cnToInt(m[3])) : null;
@@ -112,7 +121,7 @@
     return out;
   }
 
-  function normalizeRefs(rawRefs, questionText, explanationText, defaultLaw = 'civil') {
+  function normalizeRefs(rawRefs, questionText, explanationText, defaultLaw = null) {
     const out = [];
     const seen = new Set();
     const push = (id) => {
@@ -135,11 +144,34 @@
     return out;
   }
 
+  // "A. 甲" / "(A) 甲" → "甲".
   function stripOptionPrefix(opt) {
-    return String(opt == null ? '' : opt).trim().replace(/^(?:[\(\[（][A-Ja-j][\)\]）]|[A-Ja-j][\.\、:：\s]+)\s*/, '').trim();
+    return String(opt == null ? '' : opt).trim().replace(/^(?:[\(\[（][A-Ja-j][\)\]）]|[A-Ja-j]\s*[\.．\、:：])\s*/, '').trim();
   }
 
-  function normalizeQuestion(raw, index, defaultLaw = 'civil') {
+  // Prefixes are labels only when every option has its own letter in order; "A、B 均為共犯" is real text.
+  function cleanOptions(rawOpts) {
+    const texts = rawOpts.map((o) => String(o == null ? '' : o).trim()).filter(Boolean);
+    const labelled = texts.every((t, i) => stripOptionPrefix(t) !== t && t.replace(/^[(\[（]/, '')[0].toUpperCase() === LETTERS[i]);
+    return labelled ? texts.map(stripOptionPrefix) : texts;
+  }
+
+  // Answer as letters, 0-based indexes or the option's own text → sorted unique indexes; -1 marks an unreadable part.
+  function answerIndexes(rawAns, options, multiple) {
+    const one = (tok) => {
+      const text = String(tok == null ? '' : tok).trim();
+      const byText = [text, stripOptionPrefix(text)].map((t) => options.indexOf(t)).find((i) => i >= 0);
+      return byText != null ? byText : letterOrIndexToInt(tok, options.length);
+    };
+    let list = Array.isArray(rawAns) ? rawAns : [rawAns];
+    if (multiple && typeof rawAns === 'string' && one(rawAns) < 0) {
+      const s = rawAns.trim();
+      list = /^[A-Ja-j]{2,}$/.test(s) ? s.split('') : s.split(/[,，、;；\s]+/).filter(Boolean);
+    }
+    return [...new Set(list.map(one))].sort((a, b) => a - b);
+  }
+
+  function normalizeQuestion(raw, index, defaultLaw = null) {
     const warnings = [];
     if (!raw || typeof raw !== 'object') {
       return { question: null, warnings: [`第 ${index + 1} 題格式不是物件，已略過`] };
@@ -158,62 +190,23 @@
 
     if (type === 'single' || type === 'multiple') {
       const rawOpts = Array.isArray(raw.options) ? raw.options : Array.isArray(raw.choices) ? raw.choices : [];
-      options = rawOpts.map(stripOptionPrefix).filter(Boolean);
+      options = cleanOptions(rawOpts);
       if (options.length < 2) {
         return { question: null, warnings: [`第 ${index + 1} 題選項少於 2 個，已略過`] };
       }
       const rawAns = raw.answer != null ? raw.answer : raw.correctAnswer != null ? raw.correctAnswer : raw.correct;
-      if (type === 'single') {
-        let idx = letterOrIndexToInt(rawAns, options.length);
-        if (idx < 0 && Array.isArray(rawAns) && rawAns.length) {
-          idx = letterOrIndexToInt(rawAns[0], options.length);
-        }
-        if (idx < 0 && typeof rawAns === 'string') {
-          const byText = options.findIndex((o) => o === stripOptionPrefix(rawAns));
-          if (byText >= 0) idx = byText;
-        }
-        if (idx < 0) {
-          warnings.push(`第 ${index + 1} 題單選答案無法辨識，已暫設為 A`);
-          idx = 0;
-        }
-        answer = idx;
-      } else {
-        let rawList = [];
-        if (Array.isArray(rawAns)) rawList = rawAns;
-        else if (typeof rawAns === 'string') {
-          // Handle "A, C" / "A、C" / "AC"
-          const cleaned = rawAns.trim();
-          if (/^[A-Ja-j]{2,}$/.test(cleaned)) rawList = cleaned.split('');
-          else rawList = cleaned.split(/[,，、;；\s]+/).filter(Boolean);
-        } else if (typeof rawAns === 'number') {
-          rawList = [rawAns];
-        }
-        const indices = [];
-        for (const tok of rawList) {
-          let idx = letterOrIndexToInt(tok, options.length);
-          if (idx < 0 && typeof tok === 'string') {
-            const byText = options.findIndex((o) => o === stripOptionPrefix(tok));
-            if (byText >= 0) idx = byText;
-          }
-          if (idx >= 0 && !indices.includes(idx)) indices.push(idx);
-        }
-        indices.sort((a, b) => a - b);
-        if (!indices.length) {
-          warnings.push(`第 ${index + 1} 題多選答案無法辨識，已暫設為 [A]`);
-          answer = [0];
-        } else {
-          answer = indices;
-        }
+      const found = answerIndexes(rawAns, options, type === 'multiple');
+      if (!found.length || found.includes(-1) || (type === 'single' && found.length > 1)) {
+        return { question: null, warnings: [`第 ${index + 1} 題的答案無法辨識，已略過`] };
       }
+      answer = type === 'single' ? found[0] : found;
     } else if (type === 'tf') {
       const rawAns = raw.answer != null ? raw.answer : raw.correctAnswer != null ? raw.correctAnswer : raw.correct;
       const b = parseBooleanAnswer(rawAns);
       if (b === null) {
-        warnings.push(`第 ${index + 1} 題是非答案無法辨識，已暫設為「正確」`);
-        answer = true;
-      } else {
-        answer = b;
+        return { question: null, warnings: [`第 ${index + 1} 題的是非答案無法辨識，已略過`] };
       }
+      answer = b;
     } else {
       const rawAns = raw.answer != null ? raw.answer : raw.referenceAnswer != null ? raw.referenceAnswer : raw.modelAnswer || '';
       answer = String(rawAns || '').trim();
@@ -252,44 +245,48 @@
   function parseQuizImport(rawText, opts = {}) {
     const jsonText = extractJsonText(rawText);
     if (!jsonText) {
-      return { ok: false, error: '找不到 JSON 內容。請貼上包含 { ... } 或 [ ... ] 的測驗 JSON。', title: '', questions: [], warnings: [] };
+      return { ok: false, error: '找不到 JSON 內容。請貼上包含 { ... } 或 [ ... ] 的測驗 JSON。', title: '', sets: [], questions: [], warnings: [] };
     }
     let parsed;
     try {
       parsed = JSON.parse(jsonText);
     } catch (err) {
-      return { ok: false, error: 'JSON 解析失敗：' + err.message, title: '', questions: [], warnings: [] };
+      return { ok: false, error: 'JSON 解析失敗：' + err.message, title: '', sets: [], questions: [], warnings: [] };
     }
 
-    const defaultLaw = opts.defaultLaw || 'civil';
-    let rawTitle = '';
-    let rawItems = [];
-    if (Array.isArray(parsed)) {
-      rawItems = parsed;
-    } else if (parsed && typeof parsed === 'object') {
-      rawTitle = String(parsed.title || parsed.name || '').trim();
-      if (Array.isArray(parsed.questions)) rawItems = parsed.questions;
-      else if (Array.isArray(parsed.items)) rawItems = parsed.items;
-      else if (Array.isArray(parsed.quiz)) rawItems = parsed.quiz;
-      else {
-        return { ok: false, error: 'JSON 物件內缺少 questions 陣列。', title: rawTitle, questions: [], warnings: [] };
-      }
-    } else {
-      return { ok: false, error: 'JSON 根節點必須是物件或陣列。', title: '', questions: [], warnings: [] };
-    }
+    const defaultLaw = opts.defaultLaw || null;
+    const fail = (error, warnings = []) => ({ ok: false, error, title: '', sets: [], questions: [], warnings });
+    if (!parsed || typeof parsed !== 'object') return fail('JSON 根節點必須是物件或陣列。');
+    // { quizzes: [{ title, questions }] } comes from scripts/forms-to-lawhow.gs; anything else is one set.
+    const rawSets = Array.isArray(parsed) ? [{ questions: parsed }] : Array.isArray(parsed.quizzes) ? parsed.quizzes : [parsed];
+    const itemsOf = (z) => [z && z.questions, z && z.items, z && z.quiz].find(Array.isArray);
+    if (!rawSets.some(itemsOf)) return fail('JSON 物件內缺少 questions 陣列。');
 
-    const questions = [];
     const warnings = [];
-    rawItems.forEach((item, idx) => {
-      const res = normalizeQuestion(item, idx, defaultLaw);
-      if (res.warnings.length) warnings.push(...res.warnings);
-      if (res.question) questions.push(res.question);
-    });
+    const sets = rawSets.map((z) => {
+      const title = String((z && (z.title || z.name)) || '').trim();
+      const results = (itemsOf(z) || []).map((item, idx) => normalizeQuestion(item, idx, defaultLaw));
+      const prefix = rawSets.length > 1 ? `${title || '未命名'}：` : '';
+      warnings.push(...results.flatMap((r) => r.warnings.map((w) => prefix + w)));
+      return { title, questions: results.map((r) => r.question).filter(Boolean) };
+    }).filter((z) => z.questions.length);
 
-    if (!questions.length) {
-      return { ok: false, error: '沒有任何有效題目可匯入。', title: rawTitle, questions: [], warnings };
+    if (!sets.length) return fail('沒有任何有效題目可匯入。', warnings);
+    return { ok: true, title: sets.length === 1 ? sets[0].title : '', sets, questions: sets.flatMap((z) => z.questions), warnings, error: null };
+  }
+
+  // Display order of the options, reshuffled for every session: NotebookLM exports list the correct options first.
+  // Left alone when position carries meaning: two options (正確／錯誤), 以上皆是, or an 解析 naming options by letter.
+  const RE_FIXED = /以上(?:皆|均|都)|^(?:皆是|皆非)/;
+  const RE_LETTER = /選項\s*[（(]?[A-J]|[（(][A-J][)）]|(?:^|[^A-Za-z])[A-J]\s*(?:選項|正確|錯|對|[:：])/;
+  function optionOrder(q, random = Math.random) {
+    const order = (q.options || []).map((_, i) => i);
+    if (order.length < 3 || q.options.some((o) => RE_FIXED.test(o)) || RE_LETTER.test(q.explanation || '')) return order;
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
     }
-    return { ok: true, title: rawTitle, questions, warnings, error: null };
+    return order;
   }
 
   function gradeQuestion(q, userAnswer) {
@@ -316,17 +313,19 @@
     return { gradable: false, correct: null };
   }
 
-  function formatAnswerText(q) {
+  // `order` = display order of the options (optionOrder), so letters match what is on screen.
+  function formatAnswerText(q, order) {
     if (!q) return '';
+    const at = (i) => (order ? order.indexOf(i) : i);
     if (q.type === 'single') {
       const idx = q.answer;
-      const lbl = LETTERS[idx] != null ? LETTERS[idx] : String(idx + 1);
+      const lbl = LETTERS[at(idx)] || String(at(idx) + 1);
       const txt = q.options && q.options[idx] ? ` ${q.options[idx]}` : '';
       return `${lbl}.${txt}`;
     }
     if (q.type === 'multiple') {
       const arr = Array.isArray(q.answer) ? q.answer : [];
-      return arr.map((idx) => (LETTERS[idx] != null ? LETTERS[idx] : String(idx + 1))).join('、');
+      return arr.map(at).sort((a, b) => a - b).map((i) => LETTERS[i] || String(i + 1)).join('、');
     }
     if (q.type === 'tf') return q.answer ? '正確（○）' : '錯誤（×）';
     return String(q.answer || '');
@@ -422,6 +421,7 @@
     normalizeDifficulty,
     extractInlineRefs,
     parseQuizImport,
+    optionOrder,
     gradeQuestion,
     formatAnswerText,
     buildNotebookLMPrompt,

@@ -107,7 +107,7 @@
         else if (k === 'dataset') Object.assign(e.dataset, v);
         else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
         else if (k === 'html') e.innerHTML = v;
-        else if (v != null) e.setAttribute(k, v);
+        else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v); // false = attribute absent (disabled, …)
       }
       for (const c of children) if (c != null) e.append(c);
       return e;

@@ -57,8 +57,10 @@ npm start
 
 - **題型**：單選題、多選題（會標示正解／誤選／漏選）、是非題、簡答／案例題（顯示參考擬答後自評）。
 - **錯題與重點**：左側提供跨題組的「全部錯題」「星號題」彙整，頂欄「測驗」分頁會顯示目前錯題數徽章。
-- **法條連動**：題幹與解析中的 `§184`、`民 §184`、`刑 §277` 等條號可點擊直接切回「筆記」分頁並跳轉到該條文。
+- **法條連動**：題幹與解析中的 `民 §184`、`刑 §277` 等條號可點擊直接切回「筆記」分頁並跳轉到該條文。
 - **NotebookLM 出題橋接**：點「＋ 出題／匯入題組」可先產生嚴格 JSON 格式的出題 Prompt（可勾選多則課堂筆記帶入條號），貼到 NotebookLM 對話框取得回覆後再貼上匯入（自動處理 ```` ```json ```` 程式碼區塊與字母答案）；也支援手動新增／編輯單題與匯出 `.json`。
+- **匯入 NotebookLM 現成的測驗**：在 NotebookLM 測驗的「⋮」選單選「匯出至 Google 表單」，再到 [Apps Script](https://script.google.com) 貼上 `scripts/forms-to-lawhow.gs` 執行 `exportQuizzes`，下載 `LawHow-測驗.json` 後從「匯入」載入。一個檔案可含多份測驗，重複的會略過。
+- **選項順序**：每次練習都會重新打亂（NotebookLM 匯出的正確答案都排在最前面）；是非題、「以上皆是」和解析以字母稱呼選項的題目維持原順序。答案無法辨識的題目會略過，不會猜。
 - **App 內開 NotebookLM**：在「出題／匯入題組」與「送來源」視窗右上角提供「App 內開 NotebookLM」（獨立 `persist:notebooklm` session 視窗），若 Google 阻擋內嵌登入可改用「瀏覽器開啟 ↗」。
 
 **送筆記當 NotebookLM 來源（⌘⇧U／頂欄「送來源」）**：
@@ -79,7 +81,7 @@ npm start
 ## 資料
 
 筆記存在 `~/Library/Application Support/LawHow/notes.json`（設定面板有「開啟筆記資料夾」）。
-測驗題庫與作答紀錄獨立存在同目錄的 `quizzes.json`；Google OAuth 憑證與 token 以 macOS Keychain 加密存在 `google-auth.bin`（若系統未啟用 Keychain 加密則為 `google-auth.json`）。
+測驗題庫與作答紀錄獨立存在同目錄的 `quizzes.json`（舊格式會自動轉換，原檔另存為 `quizzes.before-upgrade-*.json`）；Google OAuth 憑證與 token 以 macOS Keychain 加密存在 `google-auth.bin`（若系統未啟用 Keychain 加密則為 `google-auth.json`）。
 條文簡述在 `data/titles.json`（key 為 `civil:184` 這類 id），可直接編輯後重新打包。
 法規資料由 `npm run parse` 從上層目錄的 `民法.pdf`、`中華民國刑法.pdf`（全國法規資料庫匯出）產生到 `data/`；法條更新時替換 PDF 重新執行即可。
 

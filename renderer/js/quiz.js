@@ -5,7 +5,7 @@
   const LH = window.LH;
   const U = LH.U;
   const Q = window.QuizUtils;
-  const NLM_URL = 'https://notebooklm.google.com/';
+  const NLM_URL = 'https://notebook.google.com/';
 
   let doc = { sets: [], attempts: [] };
   let activeSetId = null; // set id | '__wrong__' | '__star__' | null
@@ -15,7 +15,7 @@
   let setSearch = '';
 
   // practice state
-  let session = null; // { title, setId, mode, items: [{ setId, q }], index, answers: Map<qId, val>, results: Map<qId, res>, shortDraft: Map<qId, str>, revealed: Set<qId> }
+  let session = null; // { title, setId, mode, items: [{ setId, q }], index, answers: Map<qId, val>, results: Map<qId, res>, shortDraft: Map<qId, str>, revealed: Set<qId>, orders: Map<qId, [optionIndex in display order]> }
 
   // import state
   let lastParsed = null;
@@ -80,19 +80,17 @@
     return [n.week, n.title || '未命名筆記'].filter(Boolean).join(' · ');
   }
 
-  // Render text with inline §184 / 民 §184 / 刑 §277 turned into clickable jump chips.
+  // Render text with inline 民 §184 / 刑 §277 turned into clickable jump chips.
   function renderRichText(text, fallbackRefs = []) {
     const frag = document.createDocumentFragment();
     const s = String(text || '');
-    const re = /(民法|刑法|民|刑)?\s*§\s*(\d+(?:-\d+)?)/g;
+    const re = /(民法|刑法|民|刑)\s*§\s*(\d+(?:-\d+)?)/g;
     let last = 0;
     let m;
     const seen = new Set();
     while ((m = re.exec(s))) {
       if (m.index > last) frag.append(document.createTextNode(s.slice(last, m.index)));
-      let law = 'civil';
-      if (m[1] === '刑法' || m[1] === '刑') law = 'criminal';
-      else if (m[1] === '民法' || m[1] === '民') law = 'civil';
+      const law = m[1].startsWith('刑') ? 'criminal' : 'civil';
       const id = `${law}:${m[2]}`;
       if (LH.getArticle(id)) {
         seen.add(id);
@@ -438,6 +436,7 @@
       results: new Map(),
       shortDraft: new Map(),
       revealed: new Set(),
+      orders: new Map(items.map((it) => [it.q.id, Q.optionOrder(it.q)])),
     };
     mode = 'practice';
     render();
@@ -451,6 +450,8 @@
     const res = session.results.get(q.id) || null;
     const answered = res !== null;
     const curAns = session.answers.get(q.id);
+    const order = session.orders.get(q.id);
+    const letterOf = (i) => Q.LETTERS[order.indexOf(i)] || String(order.indexOf(i) + 1);
 
     const top = LH.el('div', { class: 'qz-p-top' },
       LH.el('button', { class: 'btn btn-secondary', onclick: () => { mode = 'overview'; render(); } }, '← 返回'),
@@ -487,7 +488,8 @@
       const selected = isMulti ? new Set(Array.isArray(curAns) ? curAns : []) : curAns;
       const expected = isMulti ? new Set(Array.isArray(q.answer) ? q.answer : []) : new Set([q.answer]);
       const optBox = LH.el('div', { class: 'qz-options' });
-      q.options.forEach((optText, i) => {
+      order.forEach((i) => {
+        const optText = q.options[i];
         const isPicked = isMulti ? selected.has(i) : selected === i;
         const isRight = expected.has(i);
         let cls = 'qz-opt';
@@ -512,8 +514,8 @@
             render();
           },
         },
-          LH.el('span', { class: 'qz-opt-key mono' }, isMulti ? (isPicked ? '☑' : '☐') : Q.LETTERS[i] || String(i + 1)),
-          LH.el('span', { class: 'qz-opt-letter mono' }, isMulti ? `${Q.LETTERS[i] || i + 1}.` : ''),
+          LH.el('span', { class: 'qz-opt-key mono' }, isMulti ? (isPicked ? '☑' : '☐') : letterOf(i)),
+          LH.el('span', { class: 'qz-opt-letter mono' }, isMulti ? `${letterOf(i)}.` : ''),
           LH.el('span', { class: 'qz-opt-text' }, optText),
           answered && isRight ? LH.el('span', { class: 'qz-opt-mark ok' }, '正解') : null,
           answered && isPicked && !isRight ? LH.el('span', { class: 'qz-opt-mark bad' }, '誤選') : null,
@@ -595,13 +597,13 @@
       let headline = ok ? '✓ 回答正確！' : '× 回答錯誤';
       if (q.type === 'multiple' && !ok) {
         const parts = [];
-        if (res.missed && res.missed.length) parts.push(`漏選 ${res.missed.map((i) => Q.LETTERS[i]).join('、')}`);
-        if (res.extra && res.extra.length) parts.push(`誤選 ${res.extra.map((i) => Q.LETTERS[i]).join('、')}`);
+        if (res.missed && res.missed.length) parts.push(`漏選 ${res.missed.map(letterOf).sort().join('、')}`);
+        if (res.extra && res.extra.length) parts.push(`誤選 ${res.extra.map(letterOf).sort().join('、')}`);
         if (parts.length) headline += `（${parts.join('；')}）`;
       }
       body.append(LH.el('div', { class: `qz-exp-card ${ok ? 'ok' : 'bad'}` },
         LH.el('div', { class: 'qz-exp-head' }, headline),
-        LH.el('div', { class: 'qz-exp-ans' }, `正確答案：${Q.formatAnswerText(q)}`),
+        LH.el('div', { class: 'qz-exp-ans' }, `正確答案：${Q.formatAnswerText(q, order)}`),
         q.explanation ? LH.el('div', { class: 'qz-exp-text' }, renderRichText(q.explanation, q.refs)) : null,
       ));
     } else if (answered && q.type === 'short') {
@@ -795,7 +797,7 @@
       return;
     }
 
-    const res = Q.parseQuizImport(raw, { defaultLaw: LH.state.currentLaw || 'civil' });
+    const res = Q.parseQuizImport(raw);
     lastParsed = res;
     if (!res.ok) {
       summary.textContent = '尚未解析成功';
@@ -806,7 +808,7 @@
     const counts = { single: 0, multiple: 0, tf: 0, short: 0 };
     for (const q of res.questions) counts[q.type] = (counts[q.type] || 0) + 1;
     const parts = Object.entries(counts).filter(([, c]) => c > 0).map(([t, c]) => `${Q.TYPE_LABELS[t]} ${c}`);
-    summary.textContent = `解析成功：共 ${res.questions.length} 題（${parts.join('、')}）${res.title ? ` · 標題「${res.title}」` : ''}`;
+    summary.textContent = `解析成功：${res.sets.length > 1 ? `${res.sets.length} 份測驗，` : ''}共 ${res.questions.length} 題（${parts.join('、')}）${res.title ? ` · 標題「${res.title}」` : ''}`;
     for (const w of res.warnings) warnBox.append(LH.el('div', { class: 'qz-warn' }, '⚠ ' + w));
     btn.disabled = false;
   }
@@ -919,7 +921,9 @@
     const exp = document.getElementById('qz-ed-exp').value.trim();
     const diff = document.getElementById('qz-ed-diff').value;
     const rawRefs = document.getElementById('qz-ed-refs').value;
-    const refs = Q.extractInlineRefs(rawRefs + ' ' + stem + ' ' + exp, LH.state.currentLaw || 'civil');
+    // numbers typed into the 條號 field mean the law being viewed; running text must name its law
+    const typed = rawRefs.split(/[,，、;；\s]*[,，、;；][,，、;；\s]*/).map((r) => U.parseRefInput(r.replace('§', ''), LH.state.currentLaw || 'civil')).filter(Boolean);
+    const refs = [...new Set([...typed, ...Q.extractInlineRefs(rawRefs + '\n' + stem + '\n' + exp)])];
 
     let options = [];
     let answer = null;
@@ -1010,16 +1014,19 @@
       if (!lastParsed || !lastParsed.ok) return;
       const target = document.getElementById('qz-i-target').value;
       if (target === '__new__') {
-        const title = document.getElementById('qz-i-title').value.trim() || lastParsed.title || 'NotebookLM 測驗';
-        const sourceLabel = document.getElementById('qz-i-source').value.trim() || 'NotebookLM';
-        const s = await LH.api.quiz.createSet({
-          title,
-          sourceLabel,
-          sourceNoteIds: [...importNoteIds],
-          questions: lastParsed.questions,
+        const typed = document.getElementById('qz-i-title').value.trim();
+        const many = lastParsed.sets.length > 1; // several sets keep their own titles and are not tied to one note
+        const list = lastParsed.sets.map((z) => ({ title: (!many && typed) || z.title || 'NotebookLM 測驗', questions: z.questions }));
+        const { added, duplicates } = await LH.api.quiz.importSets(list, {
+          sourceLabel: document.getElementById('qz-i-source').value.trim() || 'NotebookLM',
+          sourceNoteIds: many ? [] : [...importNoteIds],
         });
-        replaceSet(s);
-        activeSetId = s.id;
+        if (!added.length) {
+          document.getElementById('qz-i-error').textContent = `這 ${duplicates} 份測驗之前都匯入過了，沒有重複加入。`;
+          return;
+        }
+        added.forEach(replaceSet);
+        activeSetId = added[0].id;
       } else {
         const updated = await LH.api.quiz.addQuestions(target, lastParsed.questions);
         replaceSet(updated);

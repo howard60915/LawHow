@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require('electron');
 const { Store } = require('./store');
 const { QuizStore } = require('./quiz-store');
 const { NotebookClient } = require('./notebook-client');
@@ -71,6 +71,7 @@ app.whenReady().then(() => {
     flushed = true;
   });
   createWindow();
+  if (quizStore.notice) dialog.showMessageBox(win, { type: 'warning', message: '題庫沒有載入', detail: quizStore.notice });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

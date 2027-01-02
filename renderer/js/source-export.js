@@ -4,7 +4,7 @@
   'use strict';
   const LH = window.LH;
   const U = LH.U;
-  const NLM_URL = 'https://notebooklm.google.com/';
+  const NLM_URL = 'https://notebook.google.com/';
   const ONE_MB = 1000000;
 
   let activeTab = 'class'; // 'class' | 'article'

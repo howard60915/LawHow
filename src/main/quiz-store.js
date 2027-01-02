@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { app } = require('electron');
 
-const SCHEMA = 1;
+const SCHEMA = 3; // 1 and 2 were { quizzes: [...] }, converted by fromQuizzes
 const SET_FIELDS = ['title', 'sourceLabel', 'sourceNoteIds', 'articleIds'];
 const QUESTION_FIELDS = ['type', 'question', 'options', 'answer', 'explanation', 'difficulty', 'refs', 'starred'];
 
@@ -69,18 +69,72 @@ function makeQuestion(raw) {
   };
 }
 
+const isObj = (x) => !!x && typeof x === 'object';
+
+// One question of the older { quizzes } format, with stats rebuilt from its attempts.
+// v1 kept one option index per answer, v2 arrays of indexes.
+function fromOldQuestion(q, i, attempts) {
+  const right = [q.answers != null ? q.answers : q.answer].flat();
+  const multiple = !!q.multi || right.length > 1;
+  const tf = !multiple && q.options.length === 2 && q.options[0] === '正確' && q.options[1] === '錯誤';
+  const tries = attempts.filter((a) => i in a.answers).map((a) => ({ ok: String([a.answers[i]].flat()) === String(right), at: a.at || null }));
+  const last = tries[tries.length - 1];
+  return makeQuestion({
+    ...q,
+    type: multiple ? 'multiple' : tf ? 'tf' : 'single',
+    options: tf ? [] : q.options,
+    answer: multiple ? right : tf ? right[0] === 0 : right[0],
+    stats: { attempts: tries.length, correct: tries.filter((t) => t.ok).length, lastResult: last ? last.ok : null, lastAt: last ? last.at : null },
+  });
+}
+
+function fromQuizzes(old) {
+  const base = Date.now();
+  const sets = [];
+  const attempts = [];
+  old.quizzes.forEach((z, n) => {
+    const tries = z.attempts || [];
+    const questions = z.questions.map((q, i) => fromOldQuestion(q, i, tries));
+    // sets are listed by updatedAt, newest first: keep the old list order
+    const at = new Date(base - n).toISOString();
+    sets.push({ id: z.id, title: z.title, sourceLabel: 'NotebookLM', sourceNoteIds: [], articleIds: [], questions, createdAt: z.createdAt || at, updatedAt: at });
+    for (const a of tries) {
+      const done = Object.keys(a.answers);
+      const score = done.filter((i) => String([a.answers[i]].flat()) === String([questions[i].type === 'tf' ? Number(!questions[i].answer) : questions[i].answer].flat())).length;
+      attempts.push({ id: a.id, setId: z.id, mode: 'all', score, total: done.length, gradableTotal: done.length, completedAt: a.at || at });
+    }
+  });
+  return { schemaVersion: SCHEMA, updatedAt: now(), sets, attempts };
+}
+
 class QuizStore {
   constructor(dir) {
     this.dir = dir || app.getPath('userData');
     fs.mkdirSync(this.dir, { recursive: true });
     this.file = path.join(this.dir, 'quizzes.json');
-    const raw = readJson(this.file, emptyDoc);
-    this.doc = {
-      schemaVersion: SCHEMA,
-      updatedAt: raw.updatedAt || now(),
-      sets: Array.isArray(raw.sets) ? raw.sets : [],
-      attempts: Array.isArray(raw.attempts) ? raw.attempts : [],
-    };
+    this.notice = '';
+    this.doc = this.load(readJson(this.file, emptyDoc));
+  }
+
+  // Nothing readable is ever dropped: older files are converted after a backup, unknown ones are set aside.
+  load(raw) {
+    if (isObj(raw) && Array.isArray(raw.sets)) {
+      return { schemaVersion: SCHEMA, updatedAt: raw.updatedAt || now(), sets: raw.sets, attempts: Array.isArray(raw.attempts) ? raw.attempts : [] };
+    }
+    if (isObj(raw) && Array.isArray(raw.quizzes)) {
+      const doc = fromQuizzes(raw);
+      this.setAside(raw, 'before-upgrade');
+      writeJson(this.file, doc);
+      return doc;
+    }
+    this.notice = `看不懂現有的題庫檔，已另存為 ${path.basename(this.setAside(raw, 'unrecognized'))}，目前從空的題庫開始。`;
+    return emptyDoc();
+  }
+
+  setAside(raw, tag) {
+    const file = path.join(this.dir, `quizzes.${tag}-${Date.now()}.json`);
+    writeJson(file, raw);
+    return file;
   }
 
   save() {
@@ -100,8 +154,31 @@ class QuizStore {
     return this.doc.sets.find((s) => s.id === id) || null;
   }
 
+  // Same title and same questions: this set was imported before.
+  hasSet(title, questions) {
+    const key = (qs) => JSON.stringify(qs.map((q) => [q.question, q.options]));
+    return this.doc.sets.some((s) => s.title === title && key(s.questions) === key(questions));
+  }
+
+  // Import several sets at once, skipping ones already present. The first set ends up on top of the list.
+  importSets(list = [], common = {}) {
+    const fresh = list.filter((z) => !this.hasSet(z.title, z.questions));
+    const base = Date.now();
+    const added = fresh.map((z, i) => ({ ...this.makeSet({ ...common, ...z }), updatedAt: new Date(base - i).toISOString() }));
+    this.doc.sets.push(...added);
+    if (added.length) this.save();
+    return { added, duplicates: list.length - added.length };
+  }
+
   createSet(init = {}) {
-    const set = {
+    const set = this.makeSet(init);
+    this.doc.sets.push(set);
+    this.save();
+    return set;
+  }
+
+  makeSet(init = {}) {
+    return {
       id: 'q_' + crypto.randomUUID(),
       title: String(init.title || '未命名題組').trim() || '未命名題組',
       sourceLabel: String(init.sourceLabel || 'NotebookLM').trim(),
@@ -111,9 +188,6 @@ class QuizStore {
       createdAt: now(),
       updatedAt: now(),
     };
-    this.doc.sets.push(set);
-    this.save();
-    return set;
   }
 
   updateSet(id, patch = {}) {

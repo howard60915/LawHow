@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('lawhow', {
   quiz: {
     snapshot: () => invoke('quiz:snapshot'),
     createSet: (init) => invoke('quiz:createSet', init),
+    importSets: (list, common) => invoke('quiz:importSets', list, common),
     updateSet: (id, patch) => invoke('quiz:updateSet', id, patch),
     deleteSet: (id) => invoke('quiz:deleteSet', id),
     addQuestions: (setId, items) => invoke('quiz:addQuestions', setId, items),

@@ -3,6 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Q = require('../src/shared/quiz-utils');
 const exp = require('../src/main/export');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { QuizStore } = require('../src/main/quiz-store');
 
 test('parseQuizImport: extracts fenced JSON with commentary and normalizes all 4 types', () => {
   const raw = [
@@ -152,4 +156,100 @@ test('export: buildBundleMarkdown combines multiple class notes and deduplicates
   // Article 184 should appear only once even though both notes link to it
   const matches = md.match(/### 民法 第 184 條/g) || [];
   assert.equal(matches.length, 1);
+});
+
+const parseOne = (q) => Q.parseQuizImport(JSON.stringify([q]));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lawhow-quiz-'));
+
+test('Google Forms export: several sets, option text answers, multi flag', () => {
+  const res = Q.parseQuizImport(JSON.stringify({ quizzes: [
+    { title: '第一章', questions: [
+      { question: '單', multi: false, options: ['A 公寓', '乙'], answer: ['A 公寓'] },
+      { question: '複', multi: true, options: ['甲', '乙', '丙'], answer: ['丙', '甲'] },
+      { question: '複選但只有一個答案', multi: true, options: ['甲', '乙', '丙'], answer: ['乙'] }] },
+    { title: '第二章', questions: [{ question: '壞題', multi: false, options: ['甲', '乙'], answer: ['沒有這個'] }, { question: '好題', options: ['甲', '乙'], answer: ['乙'] }] },
+  ] }));
+  assert.deepEqual(res.sets.map((z) => [z.title, z.questions.map((q) => [q.type, q.answer])]), [
+    ['第一章', [['single', 0], ['multiple', [0, 2]], ['multiple', [1]]]],
+    ['第二章', [['single', 1]]],
+  ]);
+  assert.equal(res.sets[0].questions[0].options[0], 'A 公寓');
+  assert.deepEqual(res.warnings, ['第二章：第 1 題的答案無法辨識，已略過']);
+});
+
+test('unreadable answers are skipped, never guessed', () => {
+  for (const q of [
+    { type: 'single', question: 'x', options: ['甲', '乙'], answer: '看不懂' },
+    { type: 'multiple', question: 'x', options: ['甲', '乙', '丙'], answer: ['A', 'Z'] },
+    { type: 'tf', question: 'x', answer: '也許' },
+  ]) assert.equal(parseOne(q).ok, false);
+});
+
+test('refs need a named law, except when continuing a list', () => {
+  assert.deepEqual(Q.extractInlineRefs('刑事訴訟法第88條與 §184、第271條'), []);
+  assert.deepEqual(Q.extractInlineRefs('依《刑法》第 271 條'), ['criminal:271']);
+  assert.deepEqual(Q.extractInlineRefs('民法第184條第1項、第185條，消保法第22條'), ['civil:184', 'civil:185']);
+  assert.deepEqual(Q.extractInlineRefs('§184', 'civil'), ['civil:184']);
+});
+
+test('option order: shuffled unless position matters, and letters follow it', () => {
+  const q = { type: 'single', options: ['一', '二', '三', '四'], answer: 0, explanation: 'A公寓與 B 銀行' };
+  const order = Q.optionOrder(q, () => 0);
+  assert.deepEqual(order, [1, 2, 3, 0]);
+  assert.equal(Q.formatAnswerText(q, order), 'D. 一');
+  assert.equal(Q.formatAnswerText({ ...q, type: 'multiple', answer: [0, 1] }, order), 'A、D');
+  assert.deepEqual(Q.optionOrder({ ...q, explanation: '選項 A 正確' }, () => 0), [0, 1, 2, 3]);
+  assert.deepEqual(Q.optionOrder({ ...q, options: ['一', '二', '以上皆是'] }, () => 0), [0, 1, 2]);
+});
+
+test('store: older { quizzes } files are converted with results, after a backup', () => {
+  for (const wrap of [(x) => x, (x) => [x]]) { // v1 plain index, v2 arrays
+    const dir = tmp();
+    const key = wrap(0) === 0 ? 'answer' : 'answers';
+    const old = { schemaVersion: key === 'answer' ? 1 : 2, quizzes: [
+      { id: 'q1', title: '甲', createdAt: '2026-12-01', questions: [
+        { question: '一', options: ['a', 'b', 'c'], [key]: wrap(1), refs: ['civil:184'] },
+        { question: '二', options: ['正確', '錯誤'], [key]: wrap(1) }],
+      attempts: [{ id: 'a1', at: '2026-12-02', answers: { 0: wrap(1), 1: wrap(0) } }, { id: 'a2', at: '2026-12-03', answers: { 1: wrap(1) } }] },
+      { id: 'q2', title: '乙', questions: [], attempts: [] }] };
+    fs.writeFileSync(path.join(dir, 'quizzes.json'), JSON.stringify(old));
+    const s = new QuizStore(dir);
+    assert.deepEqual(s.listSets().map((z) => z.title), ['甲', '乙']);
+    const [one, two] = s.getSet('q1').questions;
+    assert.deepEqual([one.type, one.answer, one.refs, one.stats.lastResult], ['single', 1, ['civil:184'], true]);
+    assert.deepEqual([two.type, two.answer, two.stats.attempts, two.stats.correct, two.stats.lastResult], ['tf', false, 2, 1, true]);
+    assert.deepEqual(s.doc.attempts.map((a) => [a.score, a.total]), [[1, 2], [1, 1]]);
+    const backup = fs.readdirSync(dir).find((f) => f.includes('before-upgrade'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, backup))), old);
+    assert.equal(new QuizStore(dir).listSets().length, 2);
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test('store: an unknown file is set aside, not overwritten', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'quizzes.json'), '{"future":[1,2,3]}');
+  const s = new QuizStore(dir);
+  assert.match(s.notice, /unrecognized/);
+  s.createSet({ title: 'x' });
+  s.createSet({ title: 'y' });
+  const aside = fs.readdirSync(dir).find((f) => f.includes('unrecognized'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, aside))), { future: [1, 2, 3] });
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('store: importing the same sets twice adds them once, in file order', () => {
+  const dir = tmp();
+  const s = new QuizStore(dir);
+  const list = ['一', '二'].map((title) => ({ title, questions: [{ type: 'single', question: 'x', options: ['a', 'b'], answer: 0 }] }));
+  assert.equal(s.importSets(list).added.length, 2);
+  assert.equal(s.importSets(list).duplicates, 2);
+  assert.deepEqual(s.listSets().map((z) => z.title), ['一', '二']);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('an option that merely starts with a letter keeps its text', () => {
+  const options = ['A、B 均為共同正犯', '僅 A 成立犯罪', '均不成立'];
+  const q = parseOne({ question: 'x', multi: false, options, answer: [options[0]] }).questions[0];
+  assert.deepEqual([q.options, q.answer], [options, 0]);
 });

@@ -169,6 +169,7 @@ function register(store, quizStore, notebookClient, getWin) {
   // quiz store
   ipcMain.handle('quiz:snapshot', () => quizStore.snapshot());
   ipcMain.handle('quiz:createSet', (_e, init) => quizStore.createSet(init || {}));
+  ipcMain.handle('quiz:importSets', (_e, list, common) => quizStore.importSets(Array.isArray(list) ? list : [], common || {}));
   ipcMain.handle('quiz:updateSet', (_e, id, patch) => quizStore.updateSet(str(id), patch || {}));
   ipcMain.handle('quiz:deleteSet', async (_e, id) => {
     const s = quizStore.getSet(str(id));
@@ -355,14 +356,14 @@ function register(store, quizStore, notebookClient, getWin) {
     nlmWin.webContents.setWindowOpenHandler(({ url }) => {
       try {
         const u = new URL(url);
-        const keepInside = u.hostname === 'notebooklm.google.com' || u.hostname === 'accounts.google.com' || u.hostname.endsWith('.googleusercontent.com');
+        const keepInside = u.hostname === 'notebook.google.com' || u.hostname === 'notebooklm.google.com' || u.hostname === 'accounts.google.com' || u.hostname.endsWith('.googleusercontent.com');
         if (keepInside) return { action: 'allow' };
         if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(u.href);
       } catch (_) {}
       return { action: 'deny' };
     });
     nlmWin.on('closed', () => { nlmWin = null; });
-    nlmWin.loadURL('https://notebooklm.google.com/');
+    nlmWin.loadURL('https://notebook.google.com/');
     return { ok: true, reused: false };
   });
 
