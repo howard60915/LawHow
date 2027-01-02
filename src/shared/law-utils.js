@@ -73,6 +73,34 @@
     return key && law ? `${law}:${key}` : null;
   }
 
+  // A citation is { id, para?, item? }: 項 and 款 are optional, so a bare { id } cites the whole article.
+  // "15-II" → 第 15 條第 2 項, "15-2-I-3" → 第 15 條之 2 第 1 項第 3 款. Arabic right after the
+  // article number is always 之; 項 is always a Roman numeral, so the two never collide.
+  const PARA = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const RE_PARA = /^(.*\d)[\s-]*([IVX]+)(?:[\s-]*(\d+))?$/;
+  function parseCite(raw, defaultLaw) {
+    // NFKC folds Ⅱ and full-width characters to ASCII
+    const s = String(raw || '').normalize('NFKC').replace(/[–—−]/g, '-').trim().toUpperCase();
+    const m = RE_PARA.exec(s);
+    const id = parseRefInput(m ? m[1] : s, defaultLaw);
+    if (!id || !m) return id ? { id } : null;
+    const para = PARA.indexOf(m[2]) + 1;
+    if (!para) return null;
+    return m[3] ? { id, para, item: Number(m[3]) } : { id, para };
+  }
+  function citeLabel(cite, ctxLaw) {
+    const para = cite.para ? '-' + (PARA[cite.para - 1] || cite.para) : '';
+    const item = para && cite.item ? '-' + cite.item : '';
+    return refLabel(cite.id, ctxLaw) + para + item;
+  }
+  // Does the cited 項／款 exist in this article?
+  function citeExists(article, cite) {
+    if (!article) return false;
+    if (cite.para == null) return true;
+    const p = !article.deleted && article.paragraphs[cite.para - 1];
+    return !!p && (cite.item == null || !!p.items[cite.item - 1]);
+  }
+
   // Detect article references inside an article's text.
   // Returns array of { id, kind: 'auto' } in first-seen order, excluding self.
   const RE_REF = /(民法|刑法|本法)?第([一二三四五六七八九十百千零〇]+)條(?:之([一二三四五六七八九十]+))?/g;
@@ -116,5 +144,5 @@
     return ROMAN[n - 1] || String(n);
   }
 
-  return { LAW_SHORT, LAW_NAME, splitId, shortLabel, fullLabel, refLabel, cnToInt, normalizeArticleQuery, parseRefInput, detectRefs, roman };
+  return { LAW_SHORT, LAW_NAME, splitId, shortLabel, fullLabel, refLabel, cnToInt, normalizeArticleQuery, parseRefInput, parseCite, citeLabel, citeExists, detectRefs, roman };
 });

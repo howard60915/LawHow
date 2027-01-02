@@ -12,7 +12,7 @@ function escapeInline(text) {
 function renderSegment(seg) {
   if (seg.embed) {
     const e = seg.embed;
-    if (e.lawref) return e.lawref.id && e.lawref.id.includes(':') ? LawUtils.refLabel(e.lawref.id, null) : e.lawref.label || '';
+    if (e.lawref) return e.lawref.id && e.lawref.id.includes(':') ? LawUtils.citeLabel(e.lawref, null) : e.lawref.label || '';
     if (e.image) return '![](' + e.image + ')';
     if (e.diagram) return ['**關係圖**', '', ...Diagram.toText(e.diagram).map((l) => '- ' + escapeInline(l))].join('\n');
     return '';

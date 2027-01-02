@@ -191,11 +191,12 @@
     if (r && r.saved) status('cnote-status', '已匯出');
   }
 
-  function cite(id) {
-    if (!id) return;
+  function cite() {
+    const ref = LH.article.citation();
+    if (!ref) return;
     const q = lastFocused === 'anote' ? aq : cq;
     if (!q.isEnabled()) return;
-    LH.editor.insertRef(q, id, U.refLabel(id, null));
+    LH.editor.insertRef(q, ref);
     q.focus();
   }
 
@@ -207,13 +208,13 @@
     aq = LH.editor.create(document.getElementById('anote-editor'), document.getElementById('anote-toolbar'), {
       placeholder: '這一條的重點、老師的說明…',
       onChange: scheduleArticleSave,
-      onCite: () => cite(LH.state.selectedArticleId),
+      onCite: cite,
       onFocus: () => (lastFocused = 'anote'),
     });
     cq = LH.editor.create(document.getElementById('cnote-editor'), document.getElementById('cnote-toolbar'), {
       placeholder: '這堂課的脈絡、老師怎麼串起這幾條…',
       onChange: scheduleClassSave,
-      onCite: () => cite(LH.state.selectedArticleId),
+      onCite: cite,
       onFocus: () => (lastFocused = 'cnote'),
     });
     document.getElementById('anote-toolbar').addEventListener('mousedown', () => (lastFocused = 'anote'));

@@ -208,6 +208,8 @@ button { cursor: pointer; }
 .items { margin: 4px 0 0; padding: 0; list-style: none; }
 .items li { display: flex; gap: 8px; }
 .items .ino { flex: none; color: var(--lh-text-2); }
+.para:not(:only-child):not(:has(li:hover)):hover, .items li:hover { background: var(--lh-hover); }
+#art-body .cited { background: var(--lh-accent-tint); box-shadow: -3px 0 0 var(--lh-accent); }
 .deleted-body { color: var(--lh-muted); }
 #art-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #art-nav { margin-left: auto; display: flex; gap: 4px; }

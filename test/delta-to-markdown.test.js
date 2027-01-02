@@ -37,6 +37,11 @@ test('headers, inline formats, lists, quote, code, lawref', () => {
   ].join('\n'));
 });
 
+test('lawref keeps 項 and 款', () => {
+  const md = deltaToMarkdown({ ops: [{ insert: { lawref: { id: 'criminal:15', para: 2 } } }, { insert: ' ' }, { insert: { lawref: { id: 'civil:15-2', para: 1, item: 3 } } }, { insert: '\n' }] });
+  assert.equal(md, '刑 §15-II 民 §15-2-I-3\n');
+});
+
 test('lawref label is derived from id, healing missing or stale labels', () => {
   const delta = {
     ops: [

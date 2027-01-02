@@ -4,6 +4,7 @@
   const LH = window.LH;
   const U = LH.U;
   let titleTimer = null;
+  let marked = {}; // { para?, item? } highlighted on screen: exactly what 引用 will insert
 
   function crumbs(a) {
     const host = document.getElementById('crumbs');
@@ -58,6 +59,39 @@
       row.append(txt);
       host.append(row);
     }
+  }
+
+  // What 引用 inserts: the article on screen, plus the highlighted 項／款 if any.
+  function citation() {
+    const id = LH.state.selectedArticleId;
+    return id ? { id, ...marked } : null;
+  }
+
+  // Highlight a 項／款 of the article on screen; a whole-article citation just clears it.
+  function mark({ id, para, item }) {
+    const host = document.getElementById('art-body');
+    host.querySelectorAll('.cited').forEach((n) => n.classList.remove('cited'));
+    const row = id === LH.state.selectedArticleId && para ? host.querySelectorAll('.para')[para - 1] : null;
+    const target = row && item ? row.querySelectorAll('.items li')[item - 1] : row;
+    marked = target ? { para, ...(item && { item }) } : {};
+    document.getElementById('btn-cite').lastChild.textContent = target ? `引用 ${U.citeLabel(citation(), U.splitId(id).law)}` : '引用到筆記';
+    if (!target) return;
+    target.classList.add('cited');
+    target.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Click a 項／款 to pick it for 引用, click it again to go back to the whole article.
+  function pick(e) {
+    if (!window.getSelection().isCollapsed) return; // the user is selecting text to copy
+    const row = e.target.closest('.para');
+    if (!row) return;
+    const id = LH.state.selectedArticleId;
+    const rows = [...row.parentNode.children];
+    const li = e.target.closest('.items li');
+    const same = (li || row).classList.contains('cited');
+    const only = rows.length === 1 && !li; // a single 項 is the whole article
+    if (same || only) return mark({ id });
+    mark({ id, para: rows.indexOf(row) + 1, ...(li && { item: [...li.parentNode.children].indexOf(li) + 1 }) });
   }
 
   function chip(id, ctxLaw, manual) {
@@ -142,6 +176,7 @@
     titleField(id);
     tags(a);
     body(a);
+    mark({ id });
     starButtons(a);
     related(a);
     const cn = LH.currentClassNote();
@@ -217,11 +252,12 @@
     });
     document.getElementById('btn-star').addEventListener('click', () => LH.app.toggleStar());
     document.getElementById('btn-star2').addEventListener('click', () => LH.app.toggleStar());
-    document.getElementById('btn-cite').addEventListener('click', () => LH.notes.cite(LH.state.selectedArticleId));
+    document.getElementById('btn-cite').addEventListener('click', () => LH.notes.cite());
+    document.getElementById('art-body').addEventListener('click', pick);
     document.getElementById('btn-link-class').addEventListener('click', () => LH.notes.linkCurrent());
     document.getElementById('btn-prev').addEventListener('click', () => LH.app.step(-1));
     document.getElementById('btn-next').addEventListener('click', () => LH.app.step(1));
   }
 
-  LH.article = { init, render, refresh };
+  LH.article = { init, render, refresh, mark, citation };
 })();

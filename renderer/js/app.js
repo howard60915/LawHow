@@ -204,7 +204,7 @@
       case 'nextArticle': setView('notes'); return step(1);
       case 'toggleStar': return toggleStar();
       case 'linkToClassNote': return LH.notes.linkCurrent();
-      case 'cite': return LH.notes.cite(s.selectedArticleId);
+      case 'cite': return LH.notes.cite();
       default: return null;
     }
   }

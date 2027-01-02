@@ -82,6 +82,33 @@ test('helpers', () => {
   assert.equal(cnToInt('二十四'), 24);
 });
 
+test('parseCite: 項 and 款', () => {
+  const U = require('../src/shared/law-utils');
+  const c = (s, law = 'civil') => U.parseCite(s, law);
+  assert.deepEqual(c('184'), { id: 'civil:184' });
+  assert.deepEqual(c('15-1'), { id: 'civil:15-1' });
+  assert.deepEqual(c('第15條之1'), { id: 'civil:15-1' });
+  for (const s of ['刑15-II', '刑15-ii', '刑法 §15-Ⅱ', '刑１５－Ⅱ', '刑15II']) assert.deepEqual(c(s), { id: 'criminal:15', para: 2 }, s);
+  assert.deepEqual(c('15-II', 'criminal'), { id: 'criminal:15', para: 2 });
+  assert.deepEqual(c('15-1-II'), { id: 'civil:15-1', para: 2 });
+  assert.deepEqual(c('15-2-I-3'), { id: 'civil:15-2', para: 1, item: 3 });
+  for (const s of ['', 'abc', 'II', '15-IIII', '15-2-3', '15-I-2-3']) assert.equal(c(s), null, s);
+});
+
+test('citeLabel round-trips and citeExists checks the article', () => {
+  const U = require('../src/shared/law-utils');
+  for (const s of ['民 §184', '民 §15-1', '刑 §15-II', '民 §15-2-I-3']) assert.equal(U.citeLabel(U.parseCite(s), null), s);
+  const a = { paragraphs: [{ items: [{}, {}] }, { items: [] }] };
+  assert.ok(U.citeExists(a, { id: 'x' }));
+  assert.ok(U.citeExists(a, { id: 'x', para: 2 }));
+  assert.ok(U.citeExists(a, { id: 'x', para: 1, item: 2 }));
+  assert.ok(!U.citeExists(a, { id: 'x', para: 3 }));
+  assert.ok(!U.citeExists(a, { id: 'x', para: 1, item: 3 }));
+  assert.ok(!U.citeExists(a, { id: 'x', para: 1, item: 0 }));
+  assert.ok(!U.citeExists({ ...a, deleted: true }, { id: 'x', para: 1 }));
+  assert.ok(!U.citeExists(undefined, { id: 'x' }));
+});
+
 test('parseRefInput', () => {
   const U = require('../src/shared/law-utils');
   assert.equal(U.parseRefInput('184', 'civil'), 'civil:184');

@@ -6,24 +6,32 @@
   const Diagram = window.Diagram;
 
   const Embed = Quill.import('blots/embed');
-  // The label is always derived from the id, so copy/paste and old saved data
+  // value: { id, label, para?, item? } — para／item only when a 項／款 is cited.
+  // The label is always derived from the rest, so copy/paste and old saved data
   // can never end up with a stale or missing label.
-  const refLabelOf = (v) => (v.id && v.id.includes(':') ? LH.U.refLabel(v.id, null) : v.label || '');
+  const refLabelOf = (v) => (v.id && v.id.includes(':') ? LH.U.citeLabel(v, null) : v.label || '');
+  const citeOf = (node) => {
+    const { id, para, item } = node.dataset;
+    return { id, ...(para && { para: Number(para) }), ...(item && { item: Number(item) }) };
+  };
   class LawRef extends Embed {
     static create(value) {
       const node = super.create();
       node.dataset.id = value.id || '';
+      if (value.para) node.dataset.para = value.para;
+      if (value.item) node.dataset.item = value.item;
       node.textContent = refLabelOf(value);
       node.setAttribute('title', value.id || '');
       return node;
     }
     static value(node) {
-      const id = node.dataset.id;
-      return { id, label: refLabelOf({ id, label: node.dataset.label }) };
+      const cite = citeOf(node);
+      return { ...cite, label: refLabelOf({ ...cite, label: node.dataset.label }) };
     }
     html() {
       const v = LawRef.value(this.domNode);
-      return `<span class="lawref" data-id="${v.id}">${v.label}</span>`;
+      const part = (v.para ? ` data-para="${v.para}"` : '') + (v.item ? ` data-item="${v.item}"` : '');
+      return `<span class="lawref" data-id="${v.id}"${part}>${v.label}</span>`;
     }
   }
   LawRef.blotName = 'lawref';
@@ -81,8 +89,8 @@
       <span class="ql-formats"><button class="ql-list" value="ordered" title="編號清單"></button><button class="ql-list" value="bullet" title="項目清單"></button><button class="ql-blockquote" title="引用區塊"></button><button class="ql-indent" value="-1" title="減少縮排"></button><button class="ql-indent" value="+1" title="增加縮排"></button><select class="ql-align" title="對齊"><option selected></option><option value="center"></option><option value="right"></option></select><button class="ql-link" title="連結"></button><button class="ql-clean" title="清除格式"></button></span>
       <span class="sep"></span>
       <button class="ql-diagram" title="插入法律關係圖"><svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4" cy="5" r="2.4"/><circle cx="14" cy="5" r="2.4"/><rect x="11" y="11.5" width="5.5" height="4"/><path d="M6.6 5h4.6"/><path d="m9.8 3.8 1.4 1.2-1.4 1.2"/><path d="M5.4 7.2 11 12.6" stroke-dasharray="1.6 1.4"/></svg></button>
-      <input class="cite-other" type="text" placeholder="引用他條…" title="輸入條號引用其他條文（如 184、15-1、刑277），Enter 插入" spellcheck="false">
-      <button class="ql-cite" title="引用目前條文（⌘⇧Q）"><span class="sym">§</span><span>引用</span></button>`;
+      <input class="cite-other" type="text" placeholder="引用他條…" title="輸入條號引用其他條文（如 184、15-1、刑277），可加項、款（如 184-I、15-2-I-3），Enter 插入" spellcheck="false">
+      <button class="ql-cite" title="引用目前條文，或在條文中點選的項、款（⌘⇧Q）"><span class="sym">§</span><span>引用</span></button>`;
   }
 
   function create(editorEl, toolbarEl, { placeholder, onChange, onCite, onFocus }) {
@@ -115,14 +123,14 @@
       if (e.key !== 'Enter') return;
       e.preventDefault();
       if (!quill.isEnabled()) return;
-      const id = LH.U.parseRefInput(citeInput.value, LH.state.currentLaw);
-      if (!id || !LH.getArticle(id)) {
+      const cite = LH.U.parseCite(citeInput.value, LH.state.currentLaw);
+      if (!cite || !LH.U.citeExists(LH.getArticle(cite.id), cite)) {
         citeInput.classList.add('bad');
         return;
       }
       citeInput.classList.remove('bad');
       citeInput.value = '';
-      insertRef(quill, id, LH.U.refLabel(id, null));
+      insertRef(quill, cite);
       quill.focus();
     });
     citeInput.addEventListener('input', () => citeInput.classList.remove('bad'));
@@ -134,7 +142,9 @@
       const ref = e.target.closest('.lawref[data-id], .dg-ref[data-ref]');
       if (ref) {
         e.preventDefault();
-        LH.app.selectArticle(ref.dataset.id || ref.dataset.ref, { from: 'lawref' });
+        const cite = ref.dataset.ref ? { id: ref.dataset.ref } : citeOf(ref);
+        LH.app.selectArticle(cite.id, { from: 'lawref' });
+        LH.article.mark(cite);
         return;
       }
       const dg = e.target.closest('.lh-diagram');
@@ -166,11 +176,11 @@
     });
   }
 
-  function insertRef(quill, id, label) {
+  function insertRef(quill, cite) {
     const range = quill.getSelection(true) || { index: quill.getLength() - 1, length: 0 };
     let index = range.index;
     if (range.length) quill.deleteText(index, range.length, 'user');
-    quill.insertEmbed(index, 'lawref', { id, label }, 'user');
+    quill.insertEmbed(index, 'lawref', { ...cite, label: refLabelOf(cite) }, 'user');
     quill.insertText(index + 1, ' ', 'user');
     quill.setSelection(index + 2, 0, 'silent');
   }
